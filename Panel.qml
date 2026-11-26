@@ -19,6 +19,10 @@ Panel {
   readonly property string gctl: decodeURIComponent(String(Qt.resolvedUrl("bin/gctl")).replace(/^file:\/\//, ""))
   readonly property bool showBattery: setting("showBattery", true) === true
   readonly property bool hideWhenDisconnected: setting("hideWhenDisconnected", false) === true
+  readonly property int lowBatteryThreshold: Number(setting("lowBatteryThreshold", 15))
+  readonly property bool batteryLow: Model.isLow(battery, lowBatteryThreshold)
+  // Set once the low-battery notification went out for this discharge.
+  property bool notifiedLowBattery: false
 
   property var battery: null
   property var status: null
@@ -75,6 +79,27 @@ Panel {
     error = ""
   }
 
+  // One bar per monitor means one widget per monitor; only the first one
+  // sends the notification, the way omapods owns its connection card.
+  function ownsNotifications() {
+    if (!root.bar || typeof root.bar.moduleWidgets !== "function") return true
+    var widgets = root.bar.moduleWidgets(root.moduleName)
+    return widgets.length === 0 || widgets[0] === root
+  }
+
+  function checkLowBattery() {
+    var state = Model.lowBatteryCheck(battery, lowBatteryThreshold, notifiedLowBattery)
+    notifiedLowBattery = state.notified
+    if (!state.notify || !ownsNotifications() || warningProc.running) return
+    warningProc.command = ["omarchy-notification-send", "-g", Model.MOUSE_ICON, "-u", "critical",
+                           "-i", "battery-caution", "-t", "30000",
+                           "Charge your mouse", Model.lowBatteryMessage(battery)]
+    warningProc.running = true
+  }
+
+  onBatteryChanged: checkLowBattery()
+  onLowBatteryThresholdChanged: checkLowBattery()
+
   function refresh() {
     if (!statusProc.running) statusProc.running = true
     if (!clientsProc.running) clientsProc.running = true
@@ -120,6 +145,10 @@ Panel {
   }
 
   Process {
+    id: warningProc
+  }
+
+  Process {
     id: clientsProc
     command: ["hyprctl", "clients", "-j"]
     stdout: StdioCollector { waitForEnd: true; onStreamFinished: root.clients = text }
@@ -148,6 +177,7 @@ Panel {
     text: Model.barText(root.battery, root.showBattery && !vertical)
     slotSize: Style.bar.iconSlot * (root.showBattery && root.present && !vertical ? 2.2 : 1)
     opacity: root.present ? 1 : 0.45
+    active: root.batteryLow
     tooltipText: Model.tooltip(root.battery)
     onPressed: function(b) { root.toggle() }
   }

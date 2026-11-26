@@ -5,7 +5,7 @@
   "version": "0.1.0",
   "author": "14ck",
   "license": "MIT",
-  "description": "Battery, DPI stages, report rate and onboard profiles for the Logitech G502 X Lightspeed, through libratbag.",
+  "description": "Battery, DPI stages, buttons, report rate and onboard profiles for the Logitech G502 X Lightspeed through libratbag, plus software macros, G-Shift and per-app profiles.",
   "kinds": [
     "bar-widget"
   ],
@@ -20,7 +20,8 @@
     "defaultSection": "right",
     "defaults": {
       "showBattery": true,
-      "hideWhenDisconnected": false
+      "hideWhenDisconnected": false,
+      "lowBatteryThreshold": 15
     },
     "schema": [
       {
@@ -34,6 +35,16 @@
         "type": "boolean",
         "label": "Hide the icon when the mouse is off or unplugged",
         "defaultValue": false
+      },
+      {
+        "key": "lowBatteryThreshold",
+        "type": "integer",
+        "label": "Low battery warning at (%)",
+        "description": "One notification per discharge, and the icon turns urgent. 0 turns it off.",
+        "min": 0,
+        "max": 50,
+        "step": 5,
+        "defaultValue": 15
       }
     ]
   }

@@ -73,6 +73,19 @@ bin/gctl profile use 1
 bin/gctl button set 9 combo:ctrl+c --profile 1
 ```
 
+## Low battery
+
+When the mouse drops to the **Low battery warning at (%)** setting
+(default 15, 0 turns it off), you get one critical notification per
+discharge and the bar icon turns the theme's urgent color. The warning
+resets once the mouse is charging or back above the threshold, and the
+mouse being off doesn't count as either. Only the first bar sends the
+notification, so you don't get one per monitor. Your `battery-low.d`
+hooks aren't run; those are for the laptop battery.
+
+The battery is read from sysfs once a minute, which is about as often as
+the kernel updates it.
+
 ## Opening the panel
 
 Click the icon, or use `omarchy-shell g502 toggle`. To open a given tab,
@@ -161,6 +174,6 @@ hardware is needed. If `build_status` changes, regenerate `status.json` from
 | Software macros (keys, text, waits, commands) | done |
 | Software G-Shift layer | done |
 | Per-app onboard profiles | done |
-| Low-battery notification | planned |
+| Low-battery notification and urgent icon | done |
 | RGB | not possible (the LS model has no LEDs) |
 | Firmware updates, G Hub cloud profiles | not possible |

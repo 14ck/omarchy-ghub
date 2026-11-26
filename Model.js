@@ -345,3 +345,26 @@ function clientOptions(clientsJson, layer) {
   return [{ value: ADD_APP, label: classes.length ? "Add an open app…" : "No other open apps" }]
     .concat(classes.map(function(c) { return { value: c, label: c } }))
 }
+
+// ---------------------------------------------------------------- low battery
+
+// The kernel reports Charging/Full while plugged in; anything else counts as
+// draining (including Unknown, which the receiver reports between updates).
+function isLow(battery, threshold) {
+  if (!battery || typeof battery.percent !== "number" || !(threshold > 0)) return false
+  if (battery.status === "Charging" || battery.status === "Full") return false
+  return battery.percent <= threshold
+}
+
+// Once per discharge, like Omarchy's laptop warning: the flag clears when the
+// battery is back above the threshold or charging. A missing reading (mouse
+// off, receiver unplugged) leaves the flag alone.
+function lowBatteryCheck(battery, threshold, notified) {
+  if (!battery || typeof battery.percent !== "number") return { notify: false, notified: notified }
+  if (!isLow(battery, threshold)) return { notify: false, notified: false }
+  return { notify: !notified, notified: true }
+}
+
+function lowBatteryMessage(battery) {
+  return "G502 X is down to " + batteryLabel(battery)
+}

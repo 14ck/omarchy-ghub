@@ -5,7 +5,7 @@
 
 const source = Deno.readTextFileSync(new URL("../Model.js", import.meta.url))
 const Model = new Function(
-  source + "; return { parseResult, batteryLabel, barText, tooltip, activeProfile, profileByIndex, profileLabel, profileOptions, useProfileCommands, rateOptions, dpiOptions, stageRows, summary, MOUSE_ICON, buttonName, keyLabel, macroCombo, actionLabel, actionSpec, actionOptions, customSpec, buttonRows, CURRENT, CUSTOM, SOFT_KEYS, buttonsOnKey, keyCaption, softKeyRows, gshiftOptions, enabledProfileOptions, fallbackOptions, appRows, clientOptions, ADD_APP }"
+  source + "; return { parseResult, batteryLabel, barText, tooltip, activeProfile, profileByIndex, profileLabel, profileOptions, useProfileCommands, rateOptions, dpiOptions, stageRows, summary, MOUSE_ICON, buttonName, keyLabel, macroCombo, actionLabel, actionSpec, actionOptions, customSpec, buttonRows, CURRENT, CUSTOM, SOFT_KEYS, buttonsOnKey, keyCaption, softKeyRows, gshiftOptions, enabledProfileOptions, fallbackOptions, appRows, clientOptions, ADD_APP, isLow, lowBatteryCheck, lowBatteryMessage }"
 )()
 const status = JSON.parse(Deno.readTextFileSync(new URL("./fixtures/status.json", import.meta.url)))
 
@@ -120,6 +120,28 @@ check("app rows sorted", Model.appRows(layer), [{ cls: "code", profile: "1" }, {
 const clients = JSON.stringify([{ class: "Steam" }, { class: "kitty" }, { class: "kitty" }, { class: "Discord" }, { class: "" }])
 check("client options drop ruled and duplicate classes", Model.clientOptions(clients, layer).map(o => o.value), ["", "discord", "kitty"])
 check("client options with bad json", Model.clientOptions("nope", layer), [{ value: "", label: "No other open apps" }])
+
+// ---------- low battery ----------
+const draining = (p) => ({ percent: p, status: "Discharging" })
+check("low at the threshold", Model.isLow(draining(15), 15), true)
+check("not low above it", Model.isLow(draining(16), 15), false)
+check("charging isn't low", Model.isLow({ percent: 5, status: "Charging" }, 15), false)
+check("unknown status counts as draining", Model.isLow({ percent: 5, status: "Unknown" }, 15), true)
+check("threshold 0 turns it off", Model.isLow(draining(1), 0), false)
+check("no reading isn't low", Model.isLow(null, 15), false)
+
+let flag = false
+const step = (battery) => { const r = Model.lowBatteryCheck(battery, 15, flag); flag = r.notified; return r.notify }
+check("above threshold: quiet", step(draining(40)), false)
+check("crossing: warns", step(draining(15)), true)
+check("still low: quiet", step(draining(14)), false)
+check("mouse off: quiet", step(null), false)
+check("mouse back on, still low: quiet", step(draining(13)), false)
+check("charging resets", step({ percent: 13, status: "Charging" }), false)
+check("unplugged again while low: warns again", step(draining(13)), true)
+check("recharged above: resets", step(draining(80)), false)
+check("next discharge warns", step(draining(10)), true)
+check("message", Model.lowBatteryMessage(draining(9)), "G502 X is down to 9%")
 
 if (failures) {
   console.log(failures + " failure(s)")
