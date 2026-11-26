@@ -155,6 +155,10 @@ var MODIFIER_KEYS = {
   KEY_LEFTMETA: "Super", KEY_RIGHTMETA: "Super"
 }
 
+// Keys hypr/g502.lua binds; matches SOFT_KEYS in bin/gctl. F20-F22 are left
+// out because XKB maps them to mic mute and the touchpad toggles.
+var SOFT_KEYS = ["f13", "f14", "f15", "f16", "f17", "f18", "f19", "f23", "f24"]
+
 // Sentinel dropdown values: the button's current action when no preset
 // matches it, and the free-form entry row.
 var CURRENT = "current"
@@ -223,9 +227,9 @@ function presetOptions() {
                   "resolution-cycle-up", "resolution-default", "profile-cycle-up", "profile-cycle-down",
                   "wheel-left", "wheel-right", "doubleclick"]
   specials.forEach(function(s) { opts.push({ value: "special:" + s, label: SPECIAL_LABELS[s], type: "special" }) })
-  // The software layer (step 5) listens for these; nothing else uses them.
-  for (var f = 13; f <= 24; f++)
-    opts.push({ value: "key:f" + f, label: "Key: F" + f + " (software layer)", type: "key" })
+  SOFT_KEYS.forEach(function(k) {
+    opts.push({ value: "key:" + k, label: "Key: " + k.toUpperCase() + " (software layer)", type: "key" })
+  })
   opts.push({ value: "none", label: "Disabled", type: "none" })
   return opts
 }
@@ -264,4 +268,80 @@ function buttonRows(profile) {
       options: actionOptions(b)
     }
   })
+}
+
+// ---------------------------------------------------------------- software layer
+
+// Button names in the active profile that send this software key.
+function buttonsOnKey(profile, key) {
+  if (!profile || !Array.isArray(profile.buttons)) return []
+  var keysym = "KEY_" + key.toUpperCase()
+  return profile.buttons.filter(function(b) {
+    return b.action.type === "key" && b.action.key === keysym
+  }).map(function(b) { return buttonName(b.index) })
+}
+
+function keyCaption(profile, key) {
+  var on = buttonsOnKey(profile, key)
+  return key.toUpperCase() + (on.length ? " · " + on.join(", ") : " · not on a button")
+}
+
+// One row per software key that a button sends, minus the G-Shift key itself.
+function softKeyRows(profile, layer) {
+  if (!layer) return []
+  return SOFT_KEYS.filter(function(k) {
+    return k !== layer.gshift && buttonsOnKey(profile, k).length > 0
+  }).map(function(k) {
+    return {
+      key: k,
+      caption: keyCaption(profile, k),
+      normal: (layer.keys || {})[k] || "",
+      shifted: (layer.shift_keys || {})[k] || ""
+    }
+  })
+}
+
+function gshiftOptions(profile, layer) {
+  var opts = [{ value: "none", label: "Off" }]
+  SOFT_KEYS.forEach(function(k) {
+    if (buttonsOnKey(profile, k).length > 0 || (layer && layer.gshift === k))
+      opts.push({ value: k, label: keyCaption(profile, k) })
+  })
+  return opts
+}
+
+function enabledProfileOptions(status) {
+  if (!status || !Array.isArray(status.profiles)) return []
+  return status.profiles.filter(function(p) { return p.enabled }).map(function(p) {
+    return { value: String(p.index), label: String(p.index + 1), tooltip: profileLabel(p) }
+  })
+}
+
+function fallbackOptions(status) {
+  return [{ value: "none", label: "Off", tooltip: "Leave the profile alone" }].concat(enabledProfileOptions(status))
+}
+
+function appRows(layer) {
+  if (!layer || !layer.apps) return []
+  return Object.keys(layer.apps).sort().map(function(cls) {
+    return { cls: cls, profile: String(layer.apps[cls]) }
+  })
+}
+
+// Open windows' classes (from `hyprctl clients -j`) that don't have a rule yet.
+var ADD_APP = ""
+
+function clientOptions(clientsJson, layer) {
+  var clients = []
+  try { clients = JSON.parse(String(clientsJson || "[]")) } catch (e) { clients = [] }
+  var taken = (layer && layer.apps) || {}
+  var seen = {}
+  var classes = []
+  clients.forEach(function(c) {
+    var cls = String((c && c.class) || "").toLowerCase()
+    if (cls && !seen[cls] && !Object.prototype.hasOwnProperty.call(taken, cls)) { seen[cls] = true; classes.push(cls) }
+  })
+  classes.sort()
+  return [{ value: ADD_APP, label: classes.length ? "Add an open app…" : "No other open apps" }]
+    .concat(classes.map(function(c) { return { value: c, label: c } }))
 }

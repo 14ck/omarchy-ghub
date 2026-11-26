@@ -5,7 +5,7 @@
 
 const source = Deno.readTextFileSync(new URL("../Model.js", import.meta.url))
 const Model = new Function(
-  source + "; return { parseResult, batteryLabel, barText, tooltip, activeProfile, profileByIndex, profileLabel, profileOptions, useProfileCommands, rateOptions, dpiOptions, stageRows, summary, MOUSE_ICON, buttonName, keyLabel, macroCombo, actionLabel, actionSpec, actionOptions, customSpec, buttonRows, CURRENT, CUSTOM }"
+  source + "; return { parseResult, batteryLabel, barText, tooltip, activeProfile, profileByIndex, profileLabel, profileOptions, useProfileCommands, rateOptions, dpiOptions, stageRows, summary, MOUSE_ICON, buttonName, keyLabel, macroCombo, actionLabel, actionSpec, actionOptions, customSpec, buttonRows, CURRENT, CUSTOM, SOFT_KEYS, buttonsOnKey, keyCaption, softKeyRows, gshiftOptions, enabledProfileOptions, fallbackOptions, appRows, clientOptions, ADD_APP }"
 )()
 const status = JSON.parse(Deno.readTextFileSync(new URL("./fixtures/status.json", import.meta.url)))
 
@@ -80,7 +80,8 @@ check("macro spec", Model.actionSpec(p0.buttons[9].action), Model.CURRENT)
 const opts9 = Model.actionOptions(p0.buttons[9])
 check("macro button lists its current action first", opts9[0], { value: Model.CURRENT, label: "Keys: Ctrl+C" })
 check("custom entry last", opts9[opts9.length - 1].value, Model.CUSTOM)
-check("F13-F24 offered", opts9.filter(o => /^key:f(1[3-9]|2[0-4])$/.test(o.value)).length, 12)
+check("software keys offered, F20-F22 left out", opts9.filter(o => /^key:f(1[3-9]|2[0-4])$/.test(o.value)).map(o => o.value),
+  ["key:f13", "key:f14", "key:f15", "key:f16", "key:f17", "key:f18", "key:f19", "key:f23", "key:f24"])
 const opts4 = Model.actionOptions(p1.buttons[4])
 check("preset current isn't duplicated", opts4.filter(o => o.value === "special:second-mode").length, 1)
 check("no CURRENT row when a preset matches", opts4.some(o => o.value === Model.CURRENT), false)
@@ -96,6 +97,29 @@ const rows = Model.buttonRows(p0)
 check("11 rows", rows.length, 11)
 check("left click locked", rows.filter(r => r.locked).map(r => r.index), [0])
 check("unreadable rows", rows.filter(r => r.unreadable).map(r => r.index), [3, 5])
+
+// ---------- software layer ----------
+// Profile 2 with Back on F13, DPI shift on F24 and DPI up also on F13.
+const soft = JSON.parse(JSON.stringify(p1))
+soft.buttons[3].action = { type: "key", key: "KEY_F13" }
+soft.buttons[4].action = { type: "key", key: "KEY_F24" }
+soft.buttons[9].action = { type: "key", key: "KEY_F13" }
+const layer = { gshift: "f24", keys: { f13: "ctrl+c" }, shift_keys: { f13: "ctrl+v" }, apps: { steam: 0, code: 1 }, fallback_profile: null }
+
+check("buttons on a key", Model.buttonsOnKey(soft, "f13"), ["Back (G4)", "DPI up (G8)"])
+check("key caption", Model.keyCaption(soft, "f13"), "F13 · Back (G4), DPI up (G8)")
+check("caption for an unused key", Model.keyCaption(soft, "f14"), "F14 · not on a button")
+check("soft rows skip the G-Shift key and unused keys", Model.softKeyRows(soft, layer),
+  [{ key: "f13", caption: "F13 · Back (G4), DPI up (G8)", normal: "ctrl+c", shifted: "ctrl+v" }])
+check("no layer, no rows", Model.softKeyRows(soft, null), [])
+check("gshift options", Model.gshiftOptions(soft, layer).map(o => o.value), ["none", "f13", "f24"])
+check("gshift keeps a key no button sends", Model.gshiftOptions(p1, layer).map(o => o.value), ["none", "f24"])
+check("fallback options", Model.fallbackOptions(status).map(o => o.label), ["Off", "1", "2"])
+check("app rows sorted", Model.appRows(layer), [{ cls: "code", profile: "1" }, { cls: "steam", profile: "0" }])
+
+const clients = JSON.stringify([{ class: "Steam" }, { class: "kitty" }, { class: "kitty" }, { class: "Discord" }, { class: "" }])
+check("client options drop ruled and duplicate classes", Model.clientOptions(clients, layer).map(o => o.value), ["", "discord", "kitty"])
+check("client options with bad json", Model.clientOptions("nope", layer), [{ value: "", label: "No other open apps" }])
 
 if (failures) {
   console.log(failures + " failure(s)")

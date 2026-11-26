@@ -16,6 +16,17 @@ fresh status, so the UI can refresh from a single call.
   gctl button set <n> <action> [--profile N] [--force]
   gctl debug-snapshot            raw ratbagd state, used for test fixtures
 
+Software layer (no ratbagd needed except for app switching), stored in
+~/.config/omarchy/g502/config.json and driven by hypr/g502.lua:
+  gctl layer                     show the config
+  gctl macro set <key> <steps> [--shift]
+  gctl macro clear <key> [--shift]
+  gctl macro run <key> [--held k1,k2]   called by Hyprland on a button press
+  gctl gshift set <key|none>     the key that holds G-Shift while down
+  gctl app set <class> <profile> / app clear <class>
+  gctl app fallback <profile|none>
+  gctl app focus <class>         called by Hyprland when the window changes
+
 Button actions:
   none                    disable the button
   button:<n>              act as mouse button n (1 = left, 2 = right, ...)
@@ -24,12 +35,22 @@ Button actions:
   combo:<mods+key>        e.g. combo:ctrl+shift+t (stored as an onboard macro)
   macro:<steps>           space-separated: +KEY press, -KEY release,
                           KEY tap, 50ms wait. e.g. "macro:+ctrl c -ctrl"
+
+Software macro steps, space-separated (typed with wtype, so they can do
+more than onboard macros):
+  ctrl+c  volumeup  return       a key or combo
+  text:"hello world"             type text
+  250ms                          wait
+  exec:"notify-send hi"          run a command
 """
 
 import argparse
 import glob
 import json
 import os
+import re
+import shlex
+import subprocess
 import sys
 
 from evdev import ecodes
@@ -39,6 +60,12 @@ ROOT = "/org/freedesktop/ratbag1"
 # The wireless id; the random ratbagctl name and the hidraw node both change.
 MODEL_PREFIX = os.environ.get("GCTL_MODEL", "usb:046d:409f")
 POWER_SUPPLY = "/sys/class/power_supply"
+CONFIG_PATH = os.environ.get("GCTL_CONFIG") or os.path.join(
+    os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "omarchy", "g502", "config.json")
+
+# Keys the software layer listens for. F20-F22 are left out: XKB maps them to
+# mic mute and the touchpad toggles, which Omarchy binds.
+SOFT_KEYS = ["f13", "f14", "f15", "f16", "f17", "f18", "f19", "f23", "f24"]
 
 ACTION_NONE, ACTION_BUTTON, ACTION_SPECIAL, ACTION_KEY, ACTION_MACRO = range(5)
 ACTION_NAMES = ["none", "button", "special", "key", "macro"]
@@ -303,16 +330,18 @@ class Ratbagd:
         return out[0] if out else 0
 
 
-def snapshot(rb):
-    devices = rb.props(ROOT, "Manager")["Devices"]
-    for dev_path in devices:
+def find_device(rb):
+    for dev_path in rb.props(ROOT, "Manager")["Devices"]:
         dev = rb.props(dev_path, "Device")
         if dev["Model"].startswith(MODEL_PREFIX):
-            break
-    else:
-        raise GctlError(
-            f"no {MODEL_PREFIX} device in ratbagd. If the mouse is on, the libratbag "
-            ".device patch is probably missing (rerun setup)")
+            return dev_path, dev
+    raise GctlError(
+        f"no {MODEL_PREFIX} device in ratbagd. If the mouse is on, the libratbag "
+        ".device patch is probably missing (rerun setup)")
+
+
+def snapshot(rb):
+    dev_path, dev = find_device(rb)
     profiles = []
     for p_path in dev["Profiles"]:
         p = dict(rb.props(p_path, "Profile"), _path=p_path)
@@ -389,6 +418,239 @@ def cmd_button(rb, snap, args):
     commit(rb, snap)
 
 
+# ---------------------------------------------------------------- software layer
+
+WTYPE_MODS = {
+    "ctrl": "ctrl", "control": "ctrl", "shift": "shift", "alt": "alt",
+    "altgr": "altgr", "super": "logo", "meta": "logo", "win": "logo",
+}
+
+# Friendly names -> XKB keysyms for wtype -k. Anything else is passed as typed,
+# so exact keysyms (XF86AudioPlay, KP_Enter) work too.
+KEYSYMS = {
+    "return": "Return", "enter": "Return", "tab": "Tab", "esc": "Escape",
+    "escape": "Escape", "space": "space", "backspace": "BackSpace",
+    "delete": "Delete", "del": "Delete", "insert": "Insert", "home": "Home",
+    "end": "End", "pageup": "Prior", "pagedown": "Next", "up": "Up",
+    "down": "Down", "left": "Left", "right": "Right", "print": "Print",
+    "volumeup": "XF86AudioRaiseVolume", "volumedown": "XF86AudioLowerVolume",
+    "mute": "XF86AudioMute", "play": "XF86AudioPlay", "playpause": "XF86AudioPlay",
+    "next": "XF86AudioNext", "prev": "XF86AudioPrev", "previous": "XF86AudioPrev",
+    **{f"f{n}": f"F{n}" for n in range(1, 13)},
+}
+
+MAX_WAIT_MS = 10000
+
+
+def parse_steps(spec):
+    """'ctrl+c text:"hi" 50ms exec:"cmd"' -> step dicts."""
+    try:
+        tokens = shlex.split(spec)
+    except ValueError as e:
+        raise GctlError(f"bad steps: {e}")
+    steps = []
+    for tok in tokens:
+        if re.fullmatch(r"\d+ms", tok):
+            ms = int(tok[:-2])
+            if ms > MAX_WAIT_MS:
+                raise GctlError(f"wait {tok} is over {MAX_WAIT_MS}ms")
+            steps.append({"wait": ms})
+        elif tok.startswith("text:"):
+            if not tok[5:]:
+                raise GctlError("text: needs something to type")
+            steps.append({"text": tok[5:]})
+        elif tok.startswith("exec:"):
+            if not tok[5:].strip():
+                raise GctlError("exec: needs a command")
+            steps.append({"exec": tok[5:]})
+        else:
+            *mods, key = tok.split("+")
+            for m in mods:
+                if m.lower() not in WTYPE_MODS:
+                    raise GctlError(f"unknown modifier '{m}' in '{tok}'")
+            if not key or not (len(key) == 1 or re.fullmatch(r"[A-Za-z0-9_]+", key)):
+                raise GctlError(f"bad key in '{tok}'")
+            steps.append({"mods": [WTYPE_MODS[m.lower()] for m in mods], "key": key})
+    if not steps:
+        raise GctlError("no steps")
+    return steps
+
+
+def wtype_plan(steps):
+    """Steps -> [("wtype", argv, stdin) | ("exec", cmd)]. Keys and waits share
+    one wtype call; text goes through stdin so a leading '-' can't read as a flag."""
+    plan, argv = [], []
+
+    def flush():
+        if argv:
+            plan.append(("wtype", ["wtype", *argv], None))
+            argv.clear()
+
+    for step in steps:
+        if "wait" in step:
+            argv += ["-s", str(step["wait"])]
+        elif "key" in step:
+            for m in step["mods"]:
+                argv += ["-M", m]
+            key = step["key"]
+            if len(key) == 1:
+                argv.append(key.lower() if step["mods"] else key)
+            else:
+                argv += ["-k", KEYSYMS.get(key.lower(), key)]
+            for m in reversed(step["mods"]):
+                argv += ["-m", m]
+        elif "text" in step:
+            flush()
+            plan.append(("wtype", ["wtype", "-"], step["text"]))
+        else:
+            flush()
+            plan.append(("exec", step["exec"]))
+    flush()
+    return plan
+
+
+def run_plan(plan):
+    for kind, *rest in plan:
+        if kind == "exec":
+            subprocess.Popen(["sh", "-c", rest[0]], start_new_session=True,
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            continue
+        argv, stdin = rest
+        try:
+            subprocess.run(argv, input=stdin, text=True, check=True, timeout=MAX_WAIT_MS / 1000 + 5,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        except FileNotFoundError:
+            raise GctlError("wtype isn't installed (sudo pacman -S wtype)")
+        except subprocess.CalledProcessError as e:
+            raise GctlError(f"wtype failed: {(e.stderr or '').strip() or e.returncode}")
+        except subprocess.TimeoutExpired:
+            raise GctlError("wtype timed out")
+
+
+def default_layer():
+    return {"gshift": None, "keys": {}, "shift_keys": {}, "apps": {}, "fallback_profile": None}
+
+
+def load_layer(path):
+    try:
+        with open(path) as f:
+            data = json.load(f)
+    except FileNotFoundError:
+        return default_layer()
+    except (OSError, ValueError) as e:
+        raise GctlError(f"can't read {path}: {e}")
+    if not isinstance(data, dict):
+        raise GctlError(f"{path} isn't a JSON object")
+    layer = default_layer()
+    layer.update({k: data[k] for k in layer if k in data})
+    return layer
+
+
+def save_layer(path, layer):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(layer, f, indent=2, sort_keys=True)
+        f.write("\n")
+    os.replace(tmp, path)
+
+
+def soft_key(name):
+    key = name.lower()
+    if key not in SOFT_KEYS:
+        raise GctlError(f"'{name}' isn't a software key ({', '.join(SOFT_KEYS)})")
+    return key
+
+
+def profile_arg(value):
+    if value.lower() == "none":
+        return None
+    if not value.isdigit():
+        raise GctlError(f"bad profile '{value}' (0-4 or none)")
+    return int(value)
+
+
+def layer_result(layer):
+    return {"ok": True, "layer": dict(layer, software_keys=SOFT_KEYS)}
+
+
+def notify(message):
+    # macro run and app focus are started by Hyprland, so nobody sees stdout.
+    subprocess.run(["notify-send", "-a", "G502 X", "G502 X", message], check=False,
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def cmd_macro(args, layer, path, rb_factory, runner):
+    key = soft_key(args.key)
+    table = "shift_keys" if args.shift else "keys"
+    if args.op == "set":
+        if not args.steps:
+            raise GctlError("macro set needs steps")
+        parse_steps(args.steps)
+        layer[table][key] = args.steps
+    elif args.op == "clear":
+        layer[table].pop(key, None)
+    else:
+        if key == layer["gshift"]:
+            return {"ok": True, "ran": None}
+        held = {k.strip().lower() for k in (args.held or "").split(",") if k.strip()}
+        shifted = layer["gshift"] in held
+        spec = layer["shift_keys" if shifted else "keys"].get(key)
+        if spec:
+            runner(wtype_plan(parse_steps(spec)))
+        return {"ok": True, "ran": spec or None, "shifted": shifted}
+    save_layer(path, layer)
+    return layer_result(layer)
+
+
+def cmd_gshift(args, layer, path, rb_factory, runner):
+    layer["gshift"] = None if args.key.lower() == "none" else soft_key(args.key)
+    save_layer(path, layer)
+    return layer_result(layer)
+
+
+def cmd_app(args, layer, path, rb_factory, runner):
+    if args.op == "focus":
+        return app_focus(layer, args.name or "", rb_factory)
+    if args.op == "set":
+        if not args.name or args.profile is None:
+            raise GctlError("app set needs a window class and a profile")
+        profile = profile_arg(args.profile)
+        if profile is None:
+            raise GctlError("app set needs a profile number")
+        layer["apps"][args.name.lower()] = profile
+    elif args.op == "clear":
+        layer["apps"].pop((args.name or "").lower(), None)
+    elif args.op == "fallback":
+        layer["fallback_profile"] = profile_arg(args.name or "none")
+    save_layer(path, layer)
+    return layer_result(layer)
+
+
+def app_focus(layer, window_class, rb_factory):
+    """Switch to the profile mapped to this window class, else the fallback.
+    Reads only the profiles' IsActive, so an unchanged profile costs a few calls."""
+    profile = layer["apps"].get(window_class.lower(), layer["fallback_profile"])
+    if profile is None:
+        return {"ok": True, "profile": None}
+    rb = rb_factory()
+    dev_path, dev = find_device(rb)
+    profiles = [dict(rb.props(pp, "Profile"), _path=pp) for pp in dev["Profiles"]]
+    target = next((p for p in profiles if p["Index"] == profile), None)
+    if target is None:
+        raise GctlError(f"app rule for '{window_class}' points at missing profile {profile}")
+    if target["IsActive"]:
+        return {"ok": True, "profile": profile, "changed": False}
+    if target["Disabled"]:
+        raise GctlError(f"profile {profile + 1} is disabled; enable it to use it for '{window_class}'")
+    check(rb.method(target["_path"], "Profile", "SetActive"), "profile switch")
+    check(rb.method(dev_path, "Device", "Commit"), "commit")
+    return {"ok": True, "profile": profile, "changed": True}
+
+
+LAYER_COMMANDS = {"macro": cmd_macro, "gshift": cmd_gshift, "app": cmd_app}
+
+
 class JsonArgParser(argparse.ArgumentParser):
     def error(self, message):
         emit({"ok": False, "error": message})
@@ -425,16 +687,44 @@ def build_parser():
     bu.add_argument("action")
     bu.add_argument("--profile", type=int)
     bu.add_argument("--force", action="store_true", help="allow remapping left click")
+
+    sub.add_parser("layer")
+
+    ma = sub.add_parser("macro")
+    ma.add_argument("op", choices=["set", "clear", "run"])
+    ma.add_argument("key")
+    ma.add_argument("steps", nargs="?")
+    ma.add_argument("--shift", action="store_true", help="the G-Shift layer")
+    ma.add_argument("--held", help="other software keys held down, comma-separated")
+
+    gs = sub.add_parser("gshift")
+    gs.add_argument("op", choices=["set"])
+    gs.add_argument("key")
+
+    apps = sub.add_parser("app")
+    apps.add_argument("op", choices=["set", "clear", "fallback", "focus"])
+    apps.add_argument("name", nargs="?")
+    apps.add_argument("profile", nargs="?")
     return ap
 
 
 COMMANDS = {"profile": cmd_profile, "dpi": cmd_dpi, "rate": cmd_rate, "button": cmd_button}
 
 
-def run(argv, rb_factory, battery_root=POWER_SUPPLY):
+def run(argv, rb_factory, battery_root=POWER_SUPPLY, config_path=CONFIG_PATH, runner=run_plan):
     args = build_parser().parse_args(argv)
     if args.cmd == "battery":
         return {"ok": True, "battery": read_battery(battery_root)}
+    if args.cmd == "layer":
+        return layer_result(load_layer(config_path))
+    if args.cmd in LAYER_COMMANDS:
+        hyprland_called = args.op in ("run", "focus")
+        try:
+            return LAYER_COMMANDS[args.cmd](args, load_layer(config_path), config_path, rb_factory, runner)
+        except GctlError as e:
+            if hyprland_called:
+                notify(str(e))
+            raise
     rb = rb_factory()
     snap = snapshot(rb)
     if args.cmd == "debug-snapshot":
@@ -442,7 +732,9 @@ def run(argv, rb_factory, battery_root=POWER_SUPPLY):
     if args.cmd in COMMANDS:
         COMMANDS[args.cmd](rb, snap, args)
         snap = snapshot(rb)
-    return build_status(snap, read_battery(battery_root))
+    status = build_status(snap, read_battery(battery_root))
+    status["layer"] = layer_result(load_layer(config_path))["layer"]
+    return status
 
 
 def emit(obj):

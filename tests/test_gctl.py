@@ -66,10 +66,15 @@ class FakeRatbagd:
         return 0
 
 
+# Hyprland-started commands report errors with notify-send; keep tests quiet.
+gctl.notify = lambda message: None
+
+
 def run(argv, rb=None):
     rb = rb or FakeRatbagd()
     with tempfile.TemporaryDirectory() as empty:
-        return gctl.run(argv, lambda: rb, battery_root=empty), rb
+        config = pathlib.Path(empty, "config.json")
+        return gctl.run(argv, lambda: rb, battery_root=empty, config_path=str(config)), rb
 
 
 def committed(rb):
@@ -245,6 +250,126 @@ class Fixtures(unittest.TestCase):
         # snapshot.json whenever build_status changes.
         expected = json.loads((HERE / "fixtures" / "status.json").read_text())
         self.assertEqual(gctl.build_status(copy.deepcopy(SNAPSHOT), None), expected)
+
+
+class Steps(unittest.TestCase):
+    def test_parse(self):
+        self.assertEqual(gctl.parse_steps('ctrl+c text:"hi there" 50ms exec:"notify-send x" return'), [
+            {"mods": ["ctrl"], "key": "c"}, {"text": "hi there"}, {"wait": 50},
+            {"exec": "notify-send x"}, {"mods": [], "key": "return"}])
+        self.assertEqual(gctl.parse_steps("super+shift+S")[0], {"mods": ["logo", "shift"], "key": "S"})
+
+    def test_parse_errors(self):
+        for bad in ["", "hyper+c", "ctrl+", 'text:"unclosed', "text:", "exec:", "99999ms", "ctrl+c!x"]:
+            with self.assertRaises(gctl.GctlError, msg=bad):
+                gctl.parse_steps(bad)
+
+    def test_plan_groups_keys_and_waits(self):
+        plan = gctl.wtype_plan(gctl.parse_steps("ctrl+shift+t 50ms volumeup"))
+        self.assertEqual(plan, [("wtype", ["wtype", "-M", "ctrl", "-M", "shift", "t", "-m", "shift", "-m", "ctrl",
+                                           "-s", "50", "-k", "XF86AudioRaiseVolume"], None)])
+
+    def test_plan_text_and_exec_break_the_group(self):
+        plan = gctl.wtype_plan(gctl.parse_steps('a text:"-x" exec:"true" KP_Enter'))
+        self.assertEqual(plan, [
+            ("wtype", ["wtype", "a"], None),
+            ("wtype", ["wtype", "-"], "-x"),
+            ("exec", "true"),
+            ("wtype", ["wtype", "-k", "KP_Enter"], None)])
+
+
+class Layer(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.config = str(pathlib.Path(self.dir.name, "g502", "config.json"))
+        self.ran = []
+        self.rb = FakeRatbagd()
+        self.ratbagd_used = False
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def factory(self):
+        self.ratbagd_used = True
+        return self.rb
+
+    def gctl(self, *argv):
+        return gctl.run(list(argv), self.factory, battery_root=self.dir.name,
+                        config_path=self.config, runner=self.ran.append)
+
+    def test_empty_layer(self):
+        layer = self.gctl("layer")["layer"]
+        self.assertEqual((layer["gshift"], layer["keys"], layer["apps"]), (None, {}, {}))
+        self.assertEqual(layer["software_keys"], ["f13", "f14", "f15", "f16", "f17", "f18", "f19", "f23", "f24"])
+        self.assertFalse(self.ratbagd_used)
+
+    def test_macro_set_persists_and_clears(self):
+        self.gctl("macro", "set", "F13", "ctrl+c")
+        self.gctl("macro", "set", "f13", "ctrl+v", "--shift")
+        saved = json.loads(pathlib.Path(self.config).read_text())
+        self.assertEqual((saved["keys"], saved["shift_keys"]), ({"f13": "ctrl+c"}, {"f13": "ctrl+v"}))
+        layer = self.gctl("macro", "clear", "f13")["layer"]
+        self.assertEqual((layer["keys"], layer["shift_keys"]), ({}, {"f13": "ctrl+v"}))
+
+    def test_bad_macro_isnt_saved(self):
+        for argv in (["macro", "set", "f13", "hyper+x"], ["macro", "set", "f20", "ctrl+c"], ["macro", "set", "f13"]):
+            with self.assertRaises(gctl.GctlError, msg=argv):
+                self.gctl(*argv)
+        self.assertFalse(pathlib.Path(self.config).exists())
+
+    def test_run_and_gshift(self):
+        self.gctl("macro", "set", "f13", "ctrl+c")
+        self.gctl("macro", "set", "f13", "ctrl+v", "--shift")
+        self.gctl("gshift", "set", "f24")
+        self.assertEqual(self.gctl("macro", "run", "f13")["shifted"], False)
+        self.assertEqual(self.gctl("macro", "run", "f13", "--held", "f24")["shifted"], True)
+        self.assertEqual(self.gctl("macro", "run", "f13", "--held", "f19")["shifted"], False)
+        self.assertEqual([plan[0][1][-3] for plan in self.ran], ["c", "v", "c"])
+        # The shift key itself does nothing; an unbound key does nothing.
+        self.assertIsNone(self.gctl("macro", "run", "f24")["ran"])
+        self.assertIsNone(self.gctl("macro", "run", "f14")["ran"])
+        self.assertEqual(len(self.ran), 3)
+        self.assertFalse(self.ratbagd_used)
+
+    def test_gshift_validation(self):
+        with self.assertRaises(gctl.GctlError):
+            self.gctl("gshift", "set", "f21")
+        self.gctl("gshift", "set", "f24")
+        self.assertIsNone(self.gctl("gshift", "set", "none")["layer"]["gshift"])
+
+    def test_app_rules(self):
+        self.gctl("app", "set", "Steam", "0")
+        layer = self.gctl("app", "fallback", "1")["layer"]
+        self.assertEqual((layer["apps"], layer["fallback_profile"]), ({"steam": 0}, 1))
+        self.assertEqual(self.gctl("app", "clear", "STEAM")["layer"]["apps"], {})
+        self.assertIsNone(self.gctl("app", "fallback", "none")["layer"]["fallback_profile"])
+        for argv in (["app", "set", "steam"], ["app", "set", "steam", "x"], ["app", "set", "steam", "none"]):
+            with self.assertRaises(gctl.GctlError, msg=argv):
+                self.gctl(*argv)
+
+    def test_focus_without_rules_skips_ratbagd(self):
+        self.assertEqual(self.gctl("app", "focus", "kitty"), {"ok": True, "profile": None})
+        self.assertFalse(self.ratbagd_used)
+
+    def test_focus_switches_only_when_needed(self):
+        self.gctl("app", "set", "steam", "0")
+        self.gctl("app", "fallback", "1")
+        self.assertEqual(self.gctl("app", "focus", "Steam")["changed"], True)
+        self.assertEqual([w[2] for w in self.rb.writes], ["SetActive", "Commit"])
+        self.assertEqual(self.gctl("app", "focus", "steam")["changed"], False)
+        self.assertEqual(self.gctl("app", "focus", "kitty"), {"ok": True, "profile": 1, "changed": True})
+        self.assertEqual(len(self.rb.writes), 4)
+
+    def test_focus_on_disabled_profile_errors(self):
+        self.gctl("app", "set", "steam", "3")
+        with self.assertRaisesRegex(gctl.GctlError, "disabled"):
+            self.gctl("app", "focus", "steam")
+
+    def test_status_includes_layer(self):
+        self.gctl("macro", "set", "f13", "ctrl+c")
+        status = self.gctl("status")
+        self.assertEqual(status["layer"]["keys"], {"f13": "ctrl+c"})
+        self.assertEqual(status["active_profile"], 1)
 
 
 class Device(unittest.TestCase):

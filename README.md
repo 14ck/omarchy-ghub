@@ -6,6 +6,10 @@ edits the active onboard profile: DPI stages, default stage, button
 actions, report rate, profile slot and name. Everything is written to the mouse's own memory
 through libratbag, so it applies on any computer.
 
+On top of that there is a software layer for things the mouse can't store:
+macros that type text or run commands, a held G-Shift layer, and switching
+the onboard profile per app.
+
 The plan this follows lives in the dotfiles repo
 (`omarchy-simplj/plans/g502-plugin.md`).
 
@@ -19,6 +23,22 @@ ln -s ~/Projects/omarchy-g502 ~/.config/omarchy/plugins/io.github.simplj.g502
 
 Then add `{ "id": "io.github.simplj.g502" }` to a section of `bar.layout`
 in `~/.config/omarchy/shell.json`. The shell picks it up without a restart.
+
+For the software layer, load the Hyprland module at the end of
+`~/.config/hypr/bindings.lua` (Hyprland 0.56 Lua config). The software
+layer also needs `wtype`, which Omarchy ships.
+
+```lua
+do
+  local path = os.getenv("HOME") .. "/.config/omarchy/plugins/io.github.simplj.g502/hypr/g502.lua"
+  local file = io.open(path, "r")
+  if file then
+    file:close()
+    local ok, err = pcall(dofile, path)
+    if not ok then print("g502.lua: " .. tostring(err)) end
+  end
+end
+```
 
 **The libratbag device file needs a patch.** libratbag 0.18 only matches this
 mouse's wired id, so ratbagd can't see it through the receiver. Edit
@@ -56,7 +76,8 @@ bin/gctl button set 9 combo:ctrl+c --profile 1
 ## Opening the panel
 
 Click the icon, or use `omarchy-shell g502 toggle`. To open a given tab,
-for example from a keybind, run `omarchy-shell g502 tab dpi|buttons|profiles`.
+for example from a keybind, run
+`omarchy-shell g502 tab dpi|buttons|macros|apps|profiles`.
 
 ## Buttons
 
@@ -73,8 +94,41 @@ The names come from the factory layout an unused profile still holds.
 Left click can't be changed from the panel, and `gctl` needs `--force`
 for it.
 
-F13–F24 are offered for every button. Nothing uses them yet; the
-software layer (macros, G-Shift, per-app profiles) will.
+## Software layer
+
+**Macros.** Set a button to one of F13–F19, F23 or F24 on the Buttons
+tab, then give that key a macro on the Macros tab. Steps are written on
+one line and typed with `wtype`:
+
+| Step | Example |
+|---|---|
+| Key or combo | `ctrl+c`, `super+shift+s`, `return`, `volumeup`, or any XKB keysym (`XF86AudioPlay`) |
+| Type text | `text:"hello world"` |
+| Wait | `250ms` (up to 10 s) |
+| Run a command | `exec:"notify-send hi"` |
+
+F20–F22 are left out because XKB maps them to mic mute and the touchpad
+toggles, which Omarchy binds.
+
+**G-Shift.** Pick one of those keys as the G-Shift key. While its button
+is held, the other keys run their "With G-Shift held" macro instead. The
+mouse also has its own hardware G-Shift (`second-mode`), which G Hub put
+on the sniper button. libratbag can't edit that shifted layer, which is
+why this one exists.
+
+**Per-app profiles.** On the Apps tab, add a rule from the list of open
+apps and pick an onboard profile. Focusing that app switches the mouse to
+it. The optional fallback profile covers every other app. Focus changes
+are debounced by 400 ms, and a switch only happens when the profile
+actually differs. Without any rules or a fallback, ratbagd isn't touched.
+
+**How it fits together.** `hypr/g502.lua` binds the nine keys by key code
+(XKB gives most of them other names, like XF86Tools). On a press it runs
+`gctl macro run <key> --held <other keys>`. It also hooks `window.active`
+to run `gctl app focus <class>`. Everything else is in
+`~/.config/omarchy/g502/config.json`, which the panel and `gctl macro`,
+`gctl gshift` and `gctl app` edit. Errors from button presses and focus
+changes show up as notifications, since nothing reads their output.
 
 ## Developing
 
@@ -104,7 +158,9 @@ hardware is needed. If `build_status` changes, regenerate `status.json` from
 | Report rate | done |
 | Switch, enable and rename onboard profiles | done |
 | Button remapping: mouse buttons, specials, keys, combos | done |
-| Software macros, G-Shift layer, per-app profiles | planned |
+| Software macros (keys, text, waits, commands) | done |
+| Software G-Shift layer | done |
+| Per-app onboard profiles | done |
 | Low-battery notification | planned |
 | RGB | not possible (the LS model has no LEDs) |
 | Firmware updates, G Hub cloud profiles | not possible |

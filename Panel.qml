@@ -22,6 +22,10 @@ Panel {
 
   property var battery: null
   property var status: null
+  // Software layer (macros, G-Shift, app rules) from ~/.config/omarchy/g502.
+  property var softLayer: null
+  // `hyprctl clients -j`, for the Apps tab's add list.
+  property string clients: "[]"
   property string error: ""
   property string tab: "dpi"
   // Button index whose free-form key/combo entry is open, or -1.
@@ -63,13 +67,17 @@ Panel {
       refresh()
       return
     }
-    status = result.data
-    battery = result.data.battery
+    // Layer commands answer with the layer only; device commands with everything.
+    var data = result.data
+    if (data.profiles) status = data
+    if (data.layer) softLayer = data.layer
+    if (data.battery !== undefined) battery = data.battery
     error = ""
   }
 
   function refresh() {
     if (!statusProc.running) statusProc.running = true
+    if (!clientsProc.running) clientsProc.running = true
   }
 
   onOpenedChanged: {
@@ -85,9 +93,9 @@ Panel {
     function show(): void { root.open() }
     function hide(): void { root.close() }
     function toggle(): void { root.toggle() }
-    // omarchy-shell g502 tab buttons
+    // omarchy-shell g502 tab macros
     function tab(name: string): void {
-      if (["dpi", "buttons", "profiles"].indexOf(name) === -1) return
+      if (["dpi", "buttons", "macros", "apps", "profiles"].indexOf(name) === -1) return
       root.tab = name
       root.open()
     }
@@ -109,6 +117,12 @@ Panel {
     id: statusProc
     command: [root.gctl, "status"]
     stdout: StdioCollector { waitForEnd: true; onStreamFinished: root.applyStatus(text) }
+  }
+
+  Process {
+    id: clientsProc
+    command: ["hyprctl", "clients", "-j"]
+    stdout: StdioCollector { waitForEnd: true; onStreamFinished: root.clients = text }
   }
 
   Process {
@@ -247,7 +261,11 @@ Panel {
         ButtonGroup {
           visible: root.profile !== null
           value: root.tab
-          options: [{ value: "dpi", label: "DPI" }, { value: "buttons", label: "Buttons" }, { value: "profiles", label: "Profiles" }]
+          options: [
+            { value: "dpi", label: "DPI" }, { value: "buttons", label: "Buttons" },
+            { value: "macros", label: "Macros" }, { value: "apps", label: "Apps" },
+            { value: "profiles", label: "Profiles" }
+          ]
           foreground: root.bar.foreground
           fontFamily: root.bar.fontFamily
           fontSize: Style.font.bodySmall
@@ -416,6 +434,198 @@ Panel {
             wrapMode: Text.Wrap
             textFormat: Text.PlainText
             text: "G Hub macros that libratbag can't read still work on the mouse. Pick a new action to replace one."
+            color: root.bar.foreground
+            opacity: 0.6
+            font.family: root.bar.fontFamily
+            font.pixelSize: Style.font.caption
+          }
+        }
+
+        // ---------- Macros: what the software keys do ----------
+        Column {
+          visible: root.profile !== null && root.tab === "macros"
+          width: parent.width
+          spacing: Style.space(8)
+
+          PanelSectionHeader {
+            text: "G-SHIFT (HOLD FOR THE SECOND LAYER)"
+            foreground: root.bar.foreground
+            fontFamily: root.bar.fontFamily
+          }
+
+          Dropdown {
+            width: parent.width
+            showLabel: false
+            value: root.softLayer && root.softLayer.gshift ? root.softLayer.gshift : "none"
+            options: Model.gshiftOptions(root.profile, root.softLayer)
+            fontFamily: root.bar.fontFamily
+            onChanged: function(v) { root.run(["gshift", "set", v]) }
+          }
+
+          PanelSectionHeader {
+            text: "SOFTWARE MACROS"
+            foreground: root.bar.foreground
+            fontFamily: root.bar.fontFamily
+          }
+
+          Repeater {
+            model: Model.softKeyRows(root.profile, root.softLayer)
+
+            Column {
+              id: macroRow
+              required property var modelData
+              width: parent.width
+              spacing: Style.space(4)
+
+              Text {
+                textFormat: Text.PlainText
+                text: macroRow.modelData.caption
+                color: root.bar.foreground
+                font.family: root.bar.fontFamily
+                font.pixelSize: Style.font.bodySmall
+                font.bold: true
+                elide: Text.ElideRight
+                width: parent.width
+              }
+
+              TextField {
+                width: parent.width
+                text: macroRow.modelData.normal
+                placeholderText: "Steps, e.g. ctrl+c (Enter to save, empty clears)"
+                foreground: root.bar.foreground
+                font.family: root.bar.fontFamily
+                font.pixelSize: Style.font.bodySmall
+                onAccepted: {
+                  if (text !== macroRow.modelData.normal)
+                    root.run(text.trim() ? ["macro", "set", macroRow.modelData.key, text.trim()]
+                                         : ["macro", "clear", macroRow.modelData.key])
+                  keyCatcher.forceActiveFocus()
+                }
+              }
+
+              TextField {
+                visible: root.softLayer !== null && !!root.softLayer.gshift
+                width: parent.width
+                text: macroRow.modelData.shifted
+                placeholderText: "With G-Shift held"
+                foreground: root.bar.foreground
+                font.family: root.bar.fontFamily
+                font.pixelSize: Style.font.bodySmall
+                onAccepted: {
+                  if (text !== macroRow.modelData.shifted)
+                    root.run(text.trim() ? ["macro", "set", macroRow.modelData.key, text.trim(), "--shift"]
+                                         : ["macro", "clear", macroRow.modelData.key, "--shift"])
+                  keyCatcher.forceActiveFocus()
+                }
+              }
+            }
+          }
+
+          Text {
+            width: parent.width
+            wrapMode: Text.Wrap
+            textFormat: Text.PlainText
+            text: Model.softKeyRows(root.profile, root.softLayer).length === 0
+              ? "Set a button to one of F13–F19, F23 or F24 on the Buttons tab, then give that key a macro here."
+              : "Steps: ctrl+c · return · text:\"hello\" · 250ms · exec:\"notify-send hi\""
+            color: root.bar.foreground
+            opacity: 0.6
+            font.family: root.bar.fontFamily
+            font.pixelSize: Style.font.caption
+          }
+        }
+
+        // ---------- Apps: per-app onboard profile ----------
+        Column {
+          visible: root.profile !== null && root.tab === "apps"
+          width: parent.width
+          spacing: Style.space(8)
+
+          PanelSectionHeader {
+            text: "PROFILE WHEN NO RULE MATCHES"
+            foreground: root.bar.foreground
+            fontFamily: root.bar.fontFamily
+          }
+
+          ButtonGroup {
+            value: root.softLayer && root.softLayer.fallback_profile !== null && root.softLayer.fallback_profile !== undefined
+              ? String(root.softLayer.fallback_profile) : "none"
+            options: Model.fallbackOptions(root.status)
+            foreground: root.bar.foreground
+            fontFamily: root.bar.fontFamily
+            fontSize: Style.font.bodySmall
+            onChanged: function(v) { root.run(["app", "fallback", v]) }
+          }
+
+          PanelSectionHeader {
+            text: "APP RULES"
+            foreground: root.bar.foreground
+            fontFamily: root.bar.fontFamily
+          }
+
+          Repeater {
+            model: Model.appRows(root.softLayer)
+
+            Row {
+              id: appRow
+              required property var modelData
+              width: parent.width
+              spacing: Style.space(6)
+
+              Text {
+                width: parent.width - appProfile.width - removeApp.width - parent.spacing * 2
+                height: appProfile.height
+                verticalAlignment: Text.AlignVCenter
+                textFormat: Text.PlainText
+                text: appRow.modelData.cls
+                color: root.bar.foreground
+                font.family: root.bar.fontFamily
+                font.pixelSize: Style.font.bodySmall
+                elide: Text.ElideRight
+              }
+
+              Dropdown {
+                id: appProfile
+                width: Style.space(110)
+                showLabel: false
+                value: appRow.modelData.profile
+                options: Model.enabledProfileOptions(root.status).map(function(o) {
+                  return { value: o.value, label: "Profile " + o.label }
+                })
+                fontFamily: root.bar.fontFamily
+                onChanged: function(v) { if (v !== appRow.modelData.profile) root.run(["app", "set", appRow.modelData.cls, v]) }
+              }
+
+              Button {
+                id: removeApp
+                width: Style.space(34)
+                iconText: ""  // nf-fa-times
+                foreground: root.bar.foreground
+                fontFamily: root.bar.fontFamily
+                bordered: true
+                tooltipText: "Remove this rule"
+                onClicked: root.run(["app", "clear", appRow.modelData.cls])
+              }
+            }
+          }
+
+          Dropdown {
+            width: parent.width
+            showLabel: false
+            value: Model.ADD_APP
+            options: Model.clientOptions(root.clients, root.softLayer)
+            fontFamily: root.bar.fontFamily
+            onChanged: function(v) {
+              if (v !== Model.ADD_APP && root.profile)
+                root.run(["app", "set", v, String(root.profile.index)])
+            }
+          }
+
+          Text {
+            width: parent.width
+            wrapMode: Text.Wrap
+            textFormat: Text.PlainText
+            text: "Focusing a ruled app switches the mouse to its onboard profile. New rules start on the active profile."
             color: root.bar.foreground
             opacity: 0.6
             font.family: root.bar.fontFamily
