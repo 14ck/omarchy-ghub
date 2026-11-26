@@ -13,6 +13,8 @@ Panel {
   id: root
   moduleName: "io.github.simplj.g502"
   ipcTarget: "g502"
+  // Own the IpcHandler so `tab` can sit next to the standard methods.
+  manageIpc: false
 
   readonly property string gctl: decodeURIComponent(String(Qt.resolvedUrl("bin/gctl")).replace(/^file:\/\//, ""))
   readonly property bool showBattery: setting("showBattery", true) === true
@@ -22,6 +24,8 @@ Panel {
   property var status: null
   property string error: ""
   property string tab: "dpi"
+  // Button index whose free-form key/combo entry is open, or -1.
+  property int customButton: -1
   // gctl commands waiting their turn; each one commits to the mouse, so they
   // run strictly one after another.
   property var queue: []
@@ -55,6 +59,8 @@ Panel {
       error = result.error
       // A failed step makes the rest of a multi-step change meaningless.
       queue = []
+      // Dropdowns already show what was picked; re-read so they snap back.
+      refresh()
       return
     }
     status = result.data
@@ -66,7 +72,26 @@ Panel {
     if (!statusProc.running) statusProc.running = true
   }
 
-  onOpenedChanged: if (opened) refresh()
+  onOpenedChanged: {
+    if (opened) refresh()
+    else customButton = -1
+  }
+
+  IpcHandler {
+    target: "g502"
+
+    function open(): void { root.open() }
+    function close(): void { root.close() }
+    function show(): void { root.open() }
+    function hide(): void { root.close() }
+    function toggle(): void { root.toggle() }
+    // omarchy-shell g502 tab buttons
+    function tab(name: string): void {
+      if (["dpi", "buttons", "profiles"].indexOf(name) === -1) return
+      root.tab = name
+      root.open()
+    }
+  }
 
   Process {
     id: batteryProc
@@ -222,7 +247,7 @@ Panel {
         ButtonGroup {
           visible: root.profile !== null
           value: root.tab
-          options: [{ value: "dpi", label: "DPI" }, { value: "profiles", label: "Profiles" }]
+          options: [{ value: "dpi", label: "DPI" }, { value: "buttons", label: "Buttons" }, { value: "profiles", label: "Profiles" }]
           foreground: root.bar.foreground
           fontFamily: root.bar.fontFamily
           fontSize: Style.font.bodySmall
@@ -293,6 +318,108 @@ Panel {
                 onClicked: if (!stageRow.modelData.isDefault) root.run(["dpi", "default", String(stageRow.modelData.index)])
               }
             }
+          }
+        }
+
+        // ---------- Buttons: the active profile's mapping ----------
+        Column {
+          visible: root.profile !== null && root.tab === "buttons"
+          width: parent.width
+          spacing: Style.space(6)
+
+          PanelSectionHeader {
+            text: "BUTTONS · " + Model.profileLabel(root.profile).toUpperCase()
+            foreground: root.bar.foreground
+            fontFamily: root.bar.fontFamily
+          }
+
+          Repeater {
+            model: Model.buttonRows(root.profile)
+
+            Column {
+              id: buttonRow
+              required property var modelData
+              width: parent.width
+              spacing: Style.space(4)
+
+              Row {
+                width: parent.width
+                spacing: Style.space(6)
+
+                Text {
+                  id: buttonLabel
+                  width: Style.space(118)
+                  height: actionDropdown.height
+                  verticalAlignment: Text.AlignVCenter
+                  textFormat: Text.PlainText
+                  text: buttonRow.modelData.name
+                  color: root.bar.foreground
+                  font.family: root.bar.fontFamily
+                  font.pixelSize: Style.font.bodySmall
+                  elide: Text.ElideRight
+                }
+
+                Dropdown {
+                  id: actionDropdown
+                  visible: !buttonRow.modelData.locked
+                  width: parent.width - buttonLabel.width - parent.spacing
+                  showLabel: false
+                  value: root.customButton === buttonRow.modelData.index ? Model.CUSTOM : buttonRow.modelData.spec
+                  options: buttonRow.modelData.options
+                  fontFamily: root.bar.fontFamily
+                  onChanged: function(v) {
+                    if (v === Model.CUSTOM) {
+                      root.customButton = buttonRow.modelData.index
+                      return
+                    }
+                    root.customButton = -1
+                    if (v !== Model.CURRENT && v !== buttonRow.modelData.spec)
+                      root.run(["button", "set", String(buttonRow.modelData.index), v])
+                  }
+                }
+
+                Text {
+                  visible: buttonRow.modelData.locked
+                  height: buttonLabel.height
+                  verticalAlignment: Text.AlignVCenter
+                  textFormat: Text.PlainText
+                  text: buttonRow.modelData.label + " (locked)"
+                  color: root.bar.foreground
+                  opacity: 0.6
+                  font.family: root.bar.fontFamily
+                  font.pixelSize: Style.font.bodySmall
+                }
+              }
+
+              TextField {
+                visible: root.customButton === buttonRow.modelData.index
+                x: buttonLabel.width + Style.space(6)
+                width: parent.width - x
+                placeholderText: "Key or combo, e.g. volumeup or ctrl+shift+t"
+                foreground: root.bar.foreground
+                font.family: root.bar.fontFamily
+                font.pixelSize: Style.font.bodySmall
+                onVisibleChanged: if (visible) { text = ""; forceActiveFocus() }
+                onAccepted: {
+                  var spec = Model.customSpec(text)
+                  root.customButton = -1
+                  if (spec) root.run(["button", "set", String(buttonRow.modelData.index), spec])
+                  keyCatcher.forceActiveFocus()
+                }
+              }
+            }
+          }
+
+          Text {
+            visible: Model.buttonRows(root.profile).some(function(r) { return r.unreadable })
+            width: parent.width
+            wrapMode: Text.Wrap
+            textFormat: Text.PlainText
+            text: "G Hub macros that libratbag can't read still work on the mouse. Pick a new action to replace one."
+            color: root.bar.foreground
+            opacity: 0.6
+            font.family: root.bar.fontFamily
+            font.pixelSize: Style.font.caption
           }
         }
 

@@ -111,3 +111,157 @@ function summary(status) {
     if (p.resolutions[i].active) parts.push(p.resolutions[i].dpi + " DPI")
   return parts.join(" · ")
 }
+
+// ---------------------------------------------------------------- buttons
+
+// Physical names by ratbagd index, read off the factory layout that the
+// never-used profile 3 still holds (see the step 4 notes in the plan).
+var BUTTON_NAMES = [
+  "Left click", "Right click", "Middle click",
+  "Back (G4)", "DPI shift (G6)", "Forward (G5)",
+  "Wheel tilt left", "Wheel tilt right", "Top (G9)",
+  "DPI up (G8)", "DPI down (G7)"
+]
+
+// Left click stays put from the panel; gctl needs --force to change it.
+var LOCKED_BUTTON = 0
+
+var MOUSE_BUTTON_LABELS = ["", "Left click", "Right click", "Middle click", "Back", "Forward"]
+
+var SPECIAL_LABELS = {
+  "doubleclick": "Double click",
+  "wheel-left": "Scroll left",
+  "wheel-right": "Scroll right",
+  "wheel-up": "Scroll up",
+  "wheel-down": "Scroll down",
+  "resolution-cycle-up": "DPI cycle up",
+  "resolution-cycle-down": "DPI cycle down",
+  "resolution-up": "DPI up",
+  "resolution-down": "DPI down",
+  "resolution-alternate": "DPI shift (sniper)",
+  "resolution-default": "Default DPI",
+  "profile-cycle-up": "Profile cycle up",
+  "profile-cycle-down": "Profile cycle down",
+  "profile-up": "Next profile",
+  "profile-down": "Previous profile",
+  "second-mode": "G-Shift (hold)",
+  "battery-level": "Show battery"
+}
+
+var MODIFIER_KEYS = {
+  KEY_LEFTCTRL: "Ctrl", KEY_RIGHTCTRL: "Ctrl",
+  KEY_LEFTSHIFT: "Shift", KEY_RIGHTSHIFT: "Shift",
+  KEY_LEFTALT: "Alt", KEY_RIGHTALT: "AltGr",
+  KEY_LEFTMETA: "Super", KEY_RIGHTMETA: "Super"
+}
+
+// Sentinel dropdown values: the button's current action when no preset
+// matches it, and the free-form entry row.
+var CURRENT = "current"
+var CUSTOM = "custom"
+
+function buttonName(index) {
+  return BUTTON_NAMES[index] || "Button " + index
+}
+
+function keyLabel(name) {
+  var n = String(name || "")
+  if (MODIFIER_KEYS[n]) return MODIFIER_KEYS[n]
+  n = n.replace(/^KEY_/, "")
+  return n.length === 1 ? n : n.charAt(0) + n.slice(1).toLowerCase()
+}
+
+// "Ctrl+C" when a macro is exactly modifiers down, one key tapped,
+// modifiers up in reverse; waits are ignored. Otherwise "".
+function macroCombo(steps) {
+  var keys = (steps || []).filter(function(s) { return s.wait === undefined })
+  var mods = []
+  var i = 0
+  while (i < keys.length && keys[i].press && MODIFIER_KEYS[keys[i].press]) mods.push(keys[i++].press)
+  if (i + 1 >= keys.length || !keys[i].press || keys[i + 1].release !== keys[i].press) return ""
+  var key = keys[i].press
+  i += 2
+  for (var m = mods.length - 1; m >= 0; m--, i++)
+    if (!keys[i] || keys[i].release !== mods[m]) return ""
+  if (i !== keys.length) return ""
+  return mods.map(keyLabel).concat([keyLabel(key)]).join("+")
+}
+
+function actionLabel(action) {
+  if (!action) return ""
+  switch (action.type) {
+  case "none": return "Disabled"
+  case "button": return MOUSE_BUTTON_LABELS[action.button] || "Mouse button " + action.button
+  case "special": return SPECIAL_LABELS[action.special] || action.special
+  case "key": return "Key: " + keyLabel(action.key)
+  case "macro":
+    if (!action.well_formed) return "G Hub macro (unreadable)"
+    var combo = macroCombo(action.steps)
+    return combo ? "Keys: " + combo : "Macro (" + action.steps.length + " steps)"
+  }
+  return action.type
+}
+
+// The gctl spec a preset would write for this action, so the dropdown can
+// show it as selected. Macros have no preset and match CURRENT.
+function actionSpec(action) {
+  if (!action) return CURRENT
+  switch (action.type) {
+  case "none": return "none"
+  case "button": return "button:" + action.button
+  case "special": return "special:" + action.special
+  case "key": return "key:" + String(action.key).replace(/^KEY_/, "").toLowerCase()
+  }
+  return CURRENT
+}
+
+function presetOptions() {
+  var opts = []
+  for (var b = 1; b < MOUSE_BUTTON_LABELS.length; b++)
+    opts.push({ value: "button:" + b, label: MOUSE_BUTTON_LABELS[b], type: "button" })
+  var specials = ["second-mode", "resolution-alternate", "resolution-up", "resolution-down",
+                  "resolution-cycle-up", "resolution-default", "profile-cycle-up", "profile-cycle-down",
+                  "wheel-left", "wheel-right", "doubleclick"]
+  specials.forEach(function(s) { opts.push({ value: "special:" + s, label: SPECIAL_LABELS[s], type: "special" }) })
+  // The software layer (step 5) listens for these; nothing else uses them.
+  for (var f = 13; f <= 24; f++)
+    opts.push({ value: "key:f" + f, label: "Key: F" + f + " (software layer)", type: "key" })
+  opts.push({ value: "none", label: "Disabled", type: "none" })
+  return opts
+}
+
+function actionOptions(button) {
+  if (!button) return []
+  var types = button.action_types || []
+  var opts = presetOptions().filter(function(o) { return types.indexOf(o.type) !== -1 })
+  var spec = actionSpec(button.action)
+  var listed = opts.some(function(o) { return o.value === spec })
+  if (!listed) opts.unshift({ value: spec === CURRENT ? CURRENT : spec, label: actionLabel(button.action) })
+  if (types.indexOf("key") !== -1 || types.indexOf("macro") !== -1)
+    opts.push({ value: CUSTOM, label: "Other key or combo…" })
+  return opts.map(function(o) { return { value: o.value, label: o.label } })
+}
+
+// Free-form entry: "volumeup" -> key, "ctrl+shift+t" -> combo, and anything
+// already prefixed (key:, combo:, macro:) passes through for gctl to check.
+function customSpec(text) {
+  var t = String(text || "").trim()
+  if (!t) return ""
+  if (/^(key|combo|macro):/i.test(t)) return t
+  return t.indexOf("+") !== -1 ? "combo:" + t.toLowerCase() : "key:" + t.toLowerCase()
+}
+
+function buttonRows(profile) {
+  if (!profile || !Array.isArray(profile.buttons)) return []
+  return profile.buttons.map(function(b) {
+    return {
+      index: b.index,
+      name: buttonName(b.index),
+      label: actionLabel(b.action),
+      spec: actionSpec(b.action),
+      locked: b.index === LOCKED_BUTTON,
+      unreadable: b.action.type === "macro" && !b.action.well_formed,
+      options: actionOptions(b)
+    }
+  })
+}

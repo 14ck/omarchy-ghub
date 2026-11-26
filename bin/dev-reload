@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# The shell's plugin watcher (inotifywait -r) doesn't follow the symlink into
+# this repo, and a plain reload keeps the old compiled QML. Clear the cache and
+# restart the shell, which is what omaplug does for the same reason.
+set -euo pipefail
+rm -rf "$HOME/.cache/quickshell/qmlcache" "$HOME/.cache/quickshell"/qtpipelinecache-*
+omarchy-restart-shell

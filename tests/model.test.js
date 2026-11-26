@@ -5,7 +5,7 @@
 
 const source = Deno.readTextFileSync(new URL("../Model.js", import.meta.url))
 const Model = new Function(
-  source + "; return { parseResult, batteryLabel, barText, tooltip, activeProfile, profileByIndex, profileLabel, profileOptions, useProfileCommands, rateOptions, dpiOptions, stageRows, summary, MOUSE_ICON }"
+  source + "; return { parseResult, batteryLabel, barText, tooltip, activeProfile, profileByIndex, profileLabel, profileOptions, useProfileCommands, rateOptions, dpiOptions, stageRows, summary, MOUSE_ICON, buttonName, keyLabel, macroCombo, actionLabel, actionSpec, actionOptions, customSpec, buttonRows, CURRENT, CUSTOM }"
 )()
 const status = JSON.parse(Deno.readTextFileSync(new URL("./fixtures/status.json", import.meta.url)))
 
@@ -54,6 +54,48 @@ check("active stage", stages.filter(s => s.active).map(s => s.label), ["Stage 3"
 check("default stage", stages.filter(s => s.isDefault).map(s => s.index), [2])
 check("summary", Model.summary(status), "Profile 2 · 1000 Hz · 1650 DPI")
 check("summary without status", Model.summary(null), "")
+
+// ---------- buttons ----------
+const p0 = Model.profileByIndex(status, 0)
+const p1 = Model.profileByIndex(status, 1)
+check("button names", [3, 4, 9, 10].map(Model.buttonName), ["Back (G4)", "DPI shift (G6)", "DPI up (G8)", "DPI down (G7)"])
+check("key labels", ["KEY_F13", "KEY_C", "KEY_LEFTCTRL", "KEY_VOLUMEUP"].map(Model.keyLabel), ["F13", "C", "Ctrl", "Volumeup"])
+
+check("ctrl+c macro reads as a combo", Model.actionLabel(p0.buttons[9].action), "Keys: Ctrl+C")
+check("ctrl+v macro reads as a combo", Model.actionLabel(p0.buttons[10].action), "Keys: Ctrl+V")
+check("broken G Hub macro", Model.actionLabel(p0.buttons[3].action), "G Hub macro (unreadable)")
+check("special label", Model.actionLabel(p1.buttons[4].action), "G-Shift (hold)")
+check("mouse button label", Model.actionLabel(p1.buttons[0].action), "Left click")
+check("none label", Model.actionLabel(p1.buttons[3].action), "Disabled")
+check("key label", Model.actionLabel({ type: "key", key: "KEY_F13" }), "Key: F13")
+check("combo with waits", Model.macroCombo([{ press: "KEY_LEFTCTRL" }, { wait: 50 }, { press: "KEY_C" }, { release: "KEY_C" }, { release: "KEY_LEFTCTRL" }]), "Ctrl+C")
+check("plain key tap", Model.macroCombo([{ press: "KEY_A" }, { release: "KEY_A" }]), "A")
+check("two taps aren't a combo", Model.macroCombo([{ press: "KEY_A" }, { release: "KEY_A" }, { press: "KEY_B" }, { release: "KEY_B" }]), "")
+check("long macro label", Model.actionLabel({ type: "macro", well_formed: true, steps: [{ press: "KEY_A" }, { release: "KEY_A" }, { press: "KEY_B" }, { release: "KEY_B" }] }), "Macro (4 steps)")
+
+check("specs", [p1.buttons[0], p1.buttons[3], p1.buttons[4]].map(b => Model.actionSpec(b.action)), ["button:1", "none", "special:second-mode"])
+check("key spec", Model.actionSpec({ type: "key", key: "KEY_F13" }), "key:f13")
+check("macro spec", Model.actionSpec(p0.buttons[9].action), Model.CURRENT)
+
+const opts9 = Model.actionOptions(p0.buttons[9])
+check("macro button lists its current action first", opts9[0], { value: Model.CURRENT, label: "Keys: Ctrl+C" })
+check("custom entry last", opts9[opts9.length - 1].value, Model.CUSTOM)
+check("F13-F24 offered", opts9.filter(o => /^key:f(1[3-9]|2[0-4])$/.test(o.value)).length, 12)
+const opts4 = Model.actionOptions(p1.buttons[4])
+check("preset current isn't duplicated", opts4.filter(o => o.value === "special:second-mode").length, 1)
+check("no CURRENT row when a preset matches", opts4.some(o => o.value === Model.CURRENT), false)
+check("action types filter presets", Model.actionOptions({ action: { type: "none" }, action_types: ["none", "button"] }).map(o => o.value),
+  ["button:1", "button:2", "button:3", "button:4", "button:5", "none"])
+
+check("custom key", Model.customSpec(" VolumeUp "), "key:volumeup")
+check("custom combo", Model.customSpec("Ctrl+Shift+T"), "combo:ctrl+shift+t")
+check("custom passthrough", Model.customSpec("macro:+ctrl c -ctrl"), "macro:+ctrl c -ctrl")
+check("custom empty", Model.customSpec("  "), "")
+
+const rows = Model.buttonRows(p0)
+check("11 rows", rows.length, 11)
+check("left click locked", rows.filter(r => r.locked).map(r => r.index), [0])
+check("unreadable rows", rows.filter(r => r.unreadable).map(r => r.index), [3, 5])
 
 if (failures) {
   console.log(failures + " failure(s)")

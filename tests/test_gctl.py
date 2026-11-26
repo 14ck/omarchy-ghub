@@ -225,6 +225,13 @@ class Writes(unittest.TestCase):
         self.assertEqual(action["type"], "macro")
         self.assertTrue(action["well_formed"])
 
+    def test_left_click_needs_force(self):
+        with self.assertRaisesRegex(gctl.GctlError, "--force"):
+            run(["button", "set", "0", "key:f13"])
+        run(["button", "set", "0", "button:1"])
+        s, _ = run(["button", "set", "0", "button:2", "--force"])
+        self.assertEqual(s["profiles"][1]["buttons"][0]["action"], {"type": "button", "button": 2})
+
     def test_failed_validation_writes_nothing(self):
         rb = FakeRatbagd()
         with self.assertRaises(gctl.GctlError):

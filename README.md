@@ -2,8 +2,8 @@
 
 An Omarchy bar widget for the Logitech G502 X Lightspeed (`046d:409f`, through
 the `046d:c547` receiver). It puts the mouse battery in the bar, and its popup
-edits the active onboard profile: DPI stages, default stage, report rate,
-profile slot and name. Everything is written to the mouse's own memory
+edits the active onboard profile: DPI stages, default stage, button
+actions, report rate, profile slot and name. Everything is written to the mouse's own memory
 through libratbag, so it applies on any computer.
 
 The plan this follows lives in the dotfiles repo
@@ -53,6 +53,37 @@ bin/gctl profile use 1
 bin/gctl button set 9 combo:ctrl+c --profile 1
 ```
 
+## Opening the panel
+
+Click the icon, or use `omarchy-shell g502 toggle`. To open a given tab,
+for example from a keybind, run `omarchy-shell g502 tab dpi|buttons|profiles`.
+
+## Buttons
+
+| Index | Button |
+|---|---|
+| 0–2 | Left, right, middle click |
+| 3 / 5 | Back (G4) / Forward (G5), on the thumb |
+| 4 | DPI shift / sniper (G6), on the thumb |
+| 6 / 7 | Wheel tilt left / right |
+| 8 | Top (G9), behind the wheel |
+| 9 / 10 | DPI up (G8) / DPI down (G7) |
+
+The names come from the factory layout an unused profile still holds.
+Left click can't be changed from the panel, and `gctl` needs `--force`
+for it.
+
+F13–F24 are offered for every button. Nothing uses them yet; the
+software layer (macros, G-Shift, per-app profiles) will.
+
+## Developing
+
+The shell watches `~/.config/omarchy/plugins` with `inotifywait -r`,
+which doesn't follow the symlink into this repo. Even a forced reload
+keeps the old compiled QML. After editing QML or JS, run
+`bin/dev-reload`. It clears Quickshell's QML cache and restarts the
+shell, so the bar blinks once.
+
 ## Tests
 
 ```
@@ -72,7 +103,7 @@ hardware is needed. If `build_status` changes, regenerate `status.json` from
 | DPI stages, active and default stage | done |
 | Report rate | done |
 | Switch, enable and rename onboard profiles | done |
-| Button remapping (CLI) | done; panel tab comes next |
+| Button remapping: mouse buttons, specials, keys, combos | done |
 | Software macros, G-Shift layer, per-app profiles | planned |
 | Low-battery notification | planned |
 | RGB | not possible (the LS model has no LEDs) |

@@ -13,7 +13,7 @@ fresh status, so the UI can refresh from a single call.
   gctl dpi set <stage> <dpi> [--profile N]
   gctl dpi use|default <stage> [--profile N]
   gctl rate set <hz> [--profile N]
-  gctl button set <n> <action> [--profile N]
+  gctl button set <n> <action> [--profile N] [--force]
   gctl debug-snapshot            raw ratbagd state, used for test fixtures
 
 Button actions:
@@ -380,6 +380,9 @@ def cmd_button(rb, snap, args):
     p = pick_profile(snap, args.profile)
     b = pick(p["buttons"], args.index, "button")
     kind, value = parse_action(args.action)
+    # Losing left click leaves no way to click the fix; make it deliberate.
+    if args.index == 0 and (kind, value) != (ACTION_BUTTON, 1) and not args.force:
+        raise GctlError("button 0 is left click; pass --force to remap it")
     if kind not in b["ActionTypes"]:
         raise GctlError(f"button {args.index} can't take a {ACTION_NAMES[kind]} action")
     rb.set_mapping(b["_path"], kind, value)
@@ -421,6 +424,7 @@ def build_parser():
     bu.add_argument("index", type=int)
     bu.add_argument("action")
     bu.add_argument("--profile", type=int)
+    bu.add_argument("--force", action="store_true", help="allow remapping left click")
     return ap
 
 
