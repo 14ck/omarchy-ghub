@@ -1,0 +1,1635 @@
+{
+ "ok": true,
+ "device": {
+  "name": "Logitech G502 X LS",
+  "model": "usb:046d:409f:0"
+ },
+ "battery": null,
+ "active_profile": 1,
+ "profiles": [
+  {
+   "index": 0,
+   "name": "",
+   "enabled": true,
+   "active": false,
+   "dirty": false,
+   "report_rate": 1000,
+   "report_rates": [
+    125,
+    250,
+    500,
+    1000
+   ],
+   "dpi_values": [
+    100,
+    150,
+    200,
+    250,
+    300,
+    350,
+    400,
+    450,
+    500,
+    550,
+    600,
+    650,
+    700,
+    750,
+    800,
+    850,
+    900,
+    950,
+    1000,
+    1100,
+    1200,
+    1300,
+    1400,
+    1500,
+    1600,
+    1700,
+    1800,
+    1900,
+    2000,
+    2100,
+    2200,
+    2300,
+    2400,
+    2500,
+    2600,
+    2800,
+    3000,
+    3200,
+    3400,
+    3600,
+    3800,
+    4000,
+    4200,
+    4400,
+    4600,
+    4800,
+    5000,
+    5500,
+    6000,
+    6500,
+    7000,
+    7500,
+    8000,
+    8500,
+    9000,
+    9500,
+    10000,
+    10500,
+    11000,
+    11500,
+    12000,
+    12500,
+    13000,
+    13500,
+    14000,
+    14500,
+    15000,
+    15500,
+    16000,
+    16500,
+    17000,
+    17500,
+    18000,
+    18500,
+    19000,
+    19500,
+    20000,
+    20500,
+    21000,
+    21500,
+    22000,
+    22500,
+    23000,
+    23500,
+    24000,
+    24500,
+    25000,
+    25500
+   ],
+   "resolutions": [
+    {
+     "index": 0,
+     "dpi": 800,
+     "active": false,
+     "default": false,
+     "disabled": false
+    },
+    {
+     "index": 1,
+     "dpi": 1400,
+     "active": false,
+     "default": false,
+     "disabled": false
+    },
+    {
+     "index": 2,
+     "dpi": 1800,
+     "active": true,
+     "default": true,
+     "disabled": false
+    },
+    {
+     "index": 3,
+     "dpi": 3200,
+     "active": false,
+     "default": false,
+     "disabled": false
+    },
+    {
+     "index": 4,
+     "dpi": 3600,
+     "active": false,
+     "default": false,
+     "disabled": false
+    }
+   ],
+   "buttons": [
+    {
+     "index": 0,
+     "action": {
+      "type": "button",
+      "button": 1
+     },
+     "action_types": [
+      "none",
+      "button",
+      "special",
+      "key",
+      "macro"
+     ]
+    },
+    {
+     "index": 1,
+     "action": {
+      "type": "button",
+      "button": 2
+     },
+     "action_types": [
+      "none",
+      "button",
+      "special",
+      "key",
+      "macro"
+     ]
+    },
+    {
+     "index": 2,
+     "action": {
+      "type": "button",
+      "button": 3
+     },
+     "action_types": [
+      "none",
+      "button",
+      "special",
+      "key",
+      "macro"
+     ]
+    },
+    {
+     "index": 3,
+     "action": {
+      "type": "macro",
+      "steps": [
+       {
+        "press": "KEY_LEFTCTRL"
+       },
+       {
+        "wait": 50
+       },
+       {
+        "press": "KEY_F"
+       },
+       {
+        "wait": 50
+       },
+       {
+        "release": "KEY_F"
+       },
+       {
+        "wait": 1
+       },
+       {
+        "press": "KEY_O"
+       },
+       {
+        "wait": 50
+       },
+       {
+        "release": "KEY_O"
+       },
+       {
+        "wait": 50
+       },
+       {
+        "press": "KEY_G"
+       },
+       {
+        "wait": 1
+       },
+       {
+        "release": "KEY_C"
+       },
+       {
+        "wait": 50
+       },
+       {
+        "release": "KEY_LEFTMETA"
+       }
+      ],
+      "well_formed": false
+     },
+     "action_types": [
+      "none",
+      "button",
+      "special",
+      "key",
+      "macro"
+     ]
+    },
+    {
+     "index": 4,
+     "action": {
+      "type": "special",
+      "special": "second-mode"
+     },
+     "action_types": [
+      "none",
+      "button",
+      "special",
+      "key",
+      "macro"
+     ]
+    },
+    {
+     "index": 5,
+     "action": {
+      "type": "macro",
+      "steps": [
+       {
+        "press": "KEY_O"
+       },
+       {
+        "wait": 50
+       },
+       {
+        "release": "KEY_O"
+       },
+       {
+        "wait": 50
+       },
+       {
+        "press": "KEY_G"
+       },
+       {
+        "wait": 1
+       },
+       {
+        "release": "KEY_C"
+       },
+       {
+        "wait": 50
+       },
+       {
+        "release": "KEY_LEFTMETA"
+       }
+      ],
+      "well_formed": false
+     },
+     "action_types": [
+      "none",
+      "button",
+      "special",
+      "key",
+      "macro"
+     ]
+    },
+    {
+     "index": 6,
+     "action": {
+      "type": "special",
+      "special": "wheel-left"
+     },
+     "action_types": [
+      "none",
+      "button",
+      "special",
+      "key",
+      "macro"
+     ]
+    },
+    {
+     "index": 7,
+     "action": {
+      "type": "special",
+      "special": "wheel-right"
+     },
+     "action_types": [
+      "none",
+      "button",
+      "special",
+      "key",
+      "macro"
+     ]
+    },
+    {
+     "index": 8,
+     "action": {
+      "type": "special",
+      "special": "profile-cycle-up"
+     },
+     "action_types": [
+      "none",
+      "button",
+      "special",
+      "key",
+      "macro"
+     ]
+    },
+    {
+     "index": 9,
+     "action": {
+      "type": "macro",
+      "steps": [
+       {
+        "press": "KEY_LEFTCTRL"
+       },
+       {
+        "press": "KEY_C"
+       },
+       {
+        "release": "KEY_C"
+       },
+       {
+        "release": "KEY_LEFTCTRL"
+       }
+      ],
+      "well_formed": true
+     },
+     "action_types": [
+      "none",
+      "button",
+      "special",
+      "key",
+      "macro"
+     ]
+    },
+    {
+     "index": 10,
+     "action": {
+      "type": "macro",
+      "steps": [
+       {
+        "press": "KEY_LEFTCTRL"
+       },
+       {
+        "press": "KEY_V"
+       },
+       {
+        "release": "KEY_V"
+       },
+       {
+        "release": "KEY_LEFTCTRL"
+       }
+      ],
+      "well_formed": true
+     },
+     "action_types": [
+      "none",
+      "button",
+      "special",
+      "key",
+      "macro"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 1,
+   "name": "",
+   "enabled": true,
+   "active": true,
+   "dirty": false,
+   "report_rate": 1000,
+   "report_rates": [
+    125,
+    250,
+    500,
+    1000
+   ],
+   "dpi_values": [
+    100,
+    150,
+    200,
+    250,
+    300,
+    350,
+    400,
+    450,
+    500,
+    550,
+    600,
+    650,
+    700,
+    750,
+    800,
+    850,
+    900,
+    950,
+    1000,
+    1100,
+    1200,
+    1300,
+    1400,
+    1500,
+    1600,
+    1700,
+    1800,
+    1900,
+    2000,
+    2100,
+    2200,
+    2300,
+    2400,
+    2500,
+    2600,
+    2800,
+    3000,
+    3200,
+    3400,
+    3600,
+    3800,
+    4000,
+    4200,
+    4400,
+    4600,
+    4800,
+    5000,
+    5500,
+    6000,
+    6500,
+    7000,
+    7500,
+    8000,
+    8500,
+    9000,
+    9500,
+    10000,
+    10500,
+    11000,
+    11500,
+    12000,
+    12500,
+    13000,
+    13500,
+    14000,
+    14500,
+    15000,
+    15500,
+    16000,
+    16500,
+    17000,
+    17500,
+    18000,
+    18500,
+    19000,
+    19500,
+    20000,
+    20500,
+    21000,
+    21500,
+    22000,
+    22500,
+    23000,
+    23500,
+    24000,
+    24500,
+    25000,
+    25500
+   ],
+   "resolutions": [
+    {
+     "index": 0,
+     "dpi": 800,
+     "active": false,
+     "default": false,
+     "disabled": false
+    },
+    {
+     "index": 1,
+     "dpi": 1400,
+     "active": false,
+     "default": false,
+     "disabled": false
+    },
+    {
+     "index": 2,
+     "dpi": 1650,
+     "active": true,
+     "default": true,
+     "disabled": false
+    },
+    {
+     "index": 3,
+     "dpi": 3200,
+     "active": false,
+     "default": false,
+     "disabled": false
+    },
+    {
+     "index": 4,
+     "dpi": 3600,
+     "active": false,
+     "default": false,
+     "disabled": false
+    }
+   ],
+   "buttons": [
+    {
+     "index": 0,
+     "action": {
+      "type": "button",
+      "button": 1
+     },
+     "action_types": [
+      "none",
+      "button",
+      "special",
+      "key",
+      "macro"
+     ]
+    },
+    {
+     "index": 1,
+     "action": {
+      "type": "button",
+      "button": 2
+     },
+     "action_types": [
+      "none",
+      "button",
+      "special",
+      "key",
+      "macro"
+     ]
+    },
+    {
+     "index": 2,
+     "action": {
+      "type": "button",
+      "button": 3
+     },
+     "action_types": [
+      "none",
+      "button",
+      "special",
+      "key",
+      "macro"
+     ]
+    },
+    {
+     "index": 3,
+     "action": {
+      "type": "none"
+     },
+     "action_types": [
+      "none",
+      "button",
+      "special",
+      "key",
+      "macro"
+     ]
+    },
+    {
+     "index": 4,
+     "action": {
+      "type": "special",
+      "special": "second-mode"
+     },
+     "action_types": [
+      "none",
+      "button",
+      "special",
+      "key",
+      "macro"
+     ]
+    },
+    {
+     "index": 5,
+     "action": {
+      "type": "none"
+     },
+     "action_types": [
+      "none",
+      "button",
+      "special",
+      "key",
+      "macro"
+     ]
+    },
+    {
+     "index": 6,
+     "action": {
+      "type": "special",
+      "special": "wheel-left"
+     },
+     "action_types": [
+      "none",
+      "button",
+      "special",
+      "key",
+      "macro"
+     ]
+    },
+    {
+     "index": 7,
+     "action": {
+      "type": "special",
+      "special": "wheel-right"
+     },
+     "action_types": [
+      "none",
+      "button",
+      "special",
+      "key",
+      "macro"
+     ]
+    },
+    {
+     "index": 8,
+     "action": {
+      "type": "special",
+      "special": "profile-cycle-up"
+     },
+     "action_types": [
+      "none",
+      "button",
+      "special",
+      "key",
+      "macro"
+     ]
+    },
+    {
+     "index": 9,
+     "action": {
+      "type": "none"
+     },
+     "action_types": [
+      "none",
+      "button",
+      "special",
+      "key",
+      "macro"
+     ]
+    },
+    {
+     "index": 10,
+     "action": {
+      "type": "macro",
+      "steps": [
+       {
+        "press": "KEY_LEFTMETA"
+       },
+       {
+        "wait": 1
+       },
+       {
+        "press": "KEY_C"
+       },
+       {
+        "wait": 50
+       },
+       {
+        "release": "KEY_C"
+       },
+       {
+        "wait": 50
+       },
+       {
+        "press": "KEY_H"
+       },
+       {
+        "wait": 50
+       },
+       {
+        "press": "KEY_M"
+       },
+       {
+        "wait": 50
+       },
+       {
+        "release": "KEY_M"
+       },
+       {
+        "wait": 50
+       }
+      ],
+      "well_formed": false
+     },
+     "action_types": [
+      "none",
+      "button",
+      "special",
+      "key",
+      "macro"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 2,
+   "name": "",
+   "enabled": false,
+   "active": false,
+   "dirty": false,
+   "report_rate": 1000,
+   "report_rates": [
+    125,
+    250,
+    500,
+    1000
+   ],
+   "dpi_values": [
+    100,
+    150,
+    200,
+    250,
+    300,
+    350,
+    400,
+    450,
+    500,
+    550,
+    600,
+    650,
+    700,
+    750,
+    800,
+    850,
+    900,
+    950,
+    1000,
+    1100,
+    1200,
+    1300,
+    1400,
+    1500,
+    1600,
+    1700,
+    1800,
+    1900,
+    2000,
+    2100,
+    2200,
+    2300,
+    2400,
+    2500,
+    2600,
+    2800,
+    3000,
+    3200,
+    3400,
+    3600,
+    3800,
+    4000,
+    4200,
+    4400,
+    4600,
+    4800,
+    5000,
+    5500,
+    6000,
+    6500,
+    7000,
+    7500,
+    8000,
+    8500,
+    9000,
+    9500,
+    10000,
+    10500,
+    11000,
+    11500,
+    12000,
+    12500,
+    13000,
+    13500,
+    14000,
+    14500,
+    15000,
+    15500,
+    16000,
+    16500,
+    17000,
+    17500,
+    18000,
+    18500,
+    19000,
+    19500,
+    20000,
+    20500,
+    21000,
+    21500,
+    22000,
+    22500,
+    23000,
+    23500,
+    24000,
+    24500,
+    25000,
+    25500
+   ],
+   "resolutions": [
+    {
+     "index": 0,
+     "dpi": 800,
+     "active": false,
+     "default": false,
+     "disabled": false
+    },
+    {
+     "index": 1,
+     "dpi": 1200,
+     "active": false,
+     "default": false,
+     "disabled": false
+    },
+    {
+     "index": 2,
+     "dpi": 1600,
+     "active": true,
+     "default": true,
+     "disabled": false
+    },
+    {
+     "index": 3,
+     "dpi": 2400,
+     "active": false,
+     "default": false,
+     "disabled": false
+    },
+    {
+     "index": 4,
+     "dpi": 3200,
+     "active": false,
+     "default": false,
+     "disabled": false
+    }
+   ],
+   "buttons": [
+    {
+     "index": 0,
+     "action": {
+      "type": "button",
+      "button": 1
+     },
+     "action_types": [
+      "none",
+      "button",
+      "special",
+      "key",
+      "macro"
+     ]
+    },
+    {
+     "index": 1,
+     "action": {
+      "type": "button",
+      "button": 2
+     },
+     "action_types": [
+      "none",
+      "button",
+      "special",
+      "key",
+      "macro"
+     ]
+    },
+    {
+     "index": 2,
+     "action": {
+      "type": "button",
+      "button": 3
+     },
+     "action_types": [
+      "none",
+      "button",
+      "special",
+      "key",
+      "macro"
+     ]
+    },
+    {
+     "index": 3,
+     "action": {
+      "type": "button",
+      "button": 4
+     },
+     "action_types": [
+      "none",
+      "button",
+      "special",
+      "key",
+      "macro"
+     ]
+    },
+    {
+     "index": 4,
+     "action": {
+      "type": "special",
+      "special": "resolution-alternate"
+     },
+     "action_types": [
+      "none",
+      "button",
+      "special",
+      "key",
+      "macro"
+     ]
+    },
+    {
+     "index": 5,
+     "action": {
+      "type": "button",
+      "button": 5
+     },
+     "action_types": [
+      "none",
+      "button",
+      "special",
+      "key",
+      "macro"
+     ]
+    },
+    {
+     "index": 6,
+     "action": {
+      "type": "special",
+      "special": "wheel-left"
+     },
+     "action_types": [
+      "none",
+      "button",
+      "special",
+      "key",
+      "macro"
+     ]
+    },
+    {
+     "index": 7,
+     "action": {
+      "type": "special",
+      "special": "wheel-right"
+     },
+     "action_types": [
+      "none",
+      "button",
+      "special",
+      "key",
+      "macro"
+     ]
+    },
+    {
+     "index": 8,
+     "action": {
+      "type": "special",
+      "special": "profile-cycle-up"
+     },
+     "action_types": [
+      "none",
+      "button",
+      "special",
+      "key",
+      "macro"
+     ]
+    },
+    {
+     "index": 9,
+     "action": {
+      "type": "special",
+      "special": "resolution-up"
+     },
+     "action_types": [
+      "none",
+      "button",
+      "special",
+      "key",
+      "macro"
+     ]
+    },
+    {
+     "index": 10,
+     "action": {
+      "type": "special",
+      "special": "resolution-down"
+     },
+     "action_types": [
+      "none",
+      "button",
+      "special",
+      "key",
+      "macro"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 3,
+   "name": "",
+   "enabled": false,
+   "active": false,
+   "dirty": false,
+   "report_rate": 1000,
+   "report_rates": [
+    125,
+    250,
+    500,
+    1000
+   ],
+   "dpi_values": [
+    100,
+    150,
+    200,
+    250,
+    300,
+    350,
+    400,
+    450,
+    500,
+    550,
+    600,
+    650,
+    700,
+    750,
+    800,
+    850,
+    900,
+    950,
+    1000,
+    1100,
+    1200,
+    1300,
+    1400,
+    1500,
+    1600,
+    1700,
+    1800,
+    1900,
+    2000,
+    2100,
+    2200,
+    2300,
+    2400,
+    2500,
+    2600,
+    2800,
+    3000,
+    3200,
+    3400,
+    3600,
+    3800,
+    4000,
+    4200,
+    4400,
+    4600,
+    4800,
+    5000,
+    5500,
+    6000,
+    6500,
+    7000,
+    7500,
+    8000,
+    8500,
+    9000,
+    9500,
+    10000,
+    10500,
+    11000,
+    11500,
+    12000,
+    12500,
+    13000,
+    13500,
+    14000,
+    14500,
+    15000,
+    15500,
+    16000,
+    16500,
+    17000,
+    17500,
+    18000,
+    18500,
+    19000,
+    19500,
+    20000,
+    20500,
+    21000,
+    21500,
+    22000,
+    22500,
+    23000,
+    23500,
+    24000,
+    24500,
+    25000,
+    25500
+   ],
+   "resolutions": [
+    {
+     "index": 0,
+     "dpi": 800,
+     "active": false,
+     "default": false,
+     "disabled": false
+    },
+    {
+     "index": 1,
+     "dpi": 1200,
+     "active": false,
+     "default": false,
+     "disabled": false
+    },
+    {
+     "index": 2,
+     "dpi": 1600,
+     "active": true,
+     "default": true,
+     "disabled": false
+    },
+    {
+     "index": 3,
+     "dpi": 2400,
+     "active": false,
+     "default": false,
+     "disabled": false
+    },
+    {
+     "index": 4,
+     "dpi": 3200,
+     "active": false,
+     "default": false,
+     "disabled": false
+    }
+   ],
+   "buttons": [
+    {
+     "index": 0,
+     "action": {
+      "type": "button",
+      "button": 1
+     },
+     "action_types": [
+      "none",
+      "button",
+      "special",
+      "key",
+      "macro"
+     ]
+    },
+    {
+     "index": 1,
+     "action": {
+      "type": "button",
+      "button": 2
+     },
+     "action_types": [
+      "none",
+      "button",
+      "special",
+      "key",
+      "macro"
+     ]
+    },
+    {
+     "index": 2,
+     "action": {
+      "type": "button",
+      "button": 3
+     },
+     "action_types": [
+      "none",
+      "button",
+      "special",
+      "key",
+      "macro"
+     ]
+    },
+    {
+     "index": 3,
+     "action": {
+      "type": "button",
+      "button": 4
+     },
+     "action_types": [
+      "none",
+      "button",
+      "special",
+      "key",
+      "macro"
+     ]
+    },
+    {
+     "index": 4,
+     "action": {
+      "type": "special",
+      "special": "resolution-alternate"
+     },
+     "action_types": [
+      "none",
+      "button",
+      "special",
+      "key",
+      "macro"
+     ]
+    },
+    {
+     "index": 5,
+     "action": {
+      "type": "button",
+      "button": 5
+     },
+     "action_types": [
+      "none",
+      "button",
+      "special",
+      "key",
+      "macro"
+     ]
+    },
+    {
+     "index": 6,
+     "action": {
+      "type": "special",
+      "special": "wheel-left"
+     },
+     "action_types": [
+      "none",
+      "button",
+      "special",
+      "key",
+      "macro"
+     ]
+    },
+    {
+     "index": 7,
+     "action": {
+      "type": "special",
+      "special": "wheel-right"
+     },
+     "action_types": [
+      "none",
+      "button",
+      "special",
+      "key",
+      "macro"
+     ]
+    },
+    {
+     "index": 8,
+     "action": {
+      "type": "special",
+      "special": "profile-cycle-up"
+     },
+     "action_types": [
+      "none",
+      "button",
+      "special",
+      "key",
+      "macro"
+     ]
+    },
+    {
+     "index": 9,
+     "action": {
+      "type": "special",
+      "special": "resolution-up"
+     },
+     "action_types": [
+      "none",
+      "button",
+      "special",
+      "key",
+      "macro"
+     ]
+    },
+    {
+     "index": 10,
+     "action": {
+      "type": "special",
+      "special": "resolution-down"
+     },
+     "action_types": [
+      "none",
+      "button",
+      "special",
+      "key",
+      "macro"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 4,
+   "name": "",
+   "enabled": false,
+   "active": false,
+   "dirty": false,
+   "report_rate": 1000,
+   "report_rates": [
+    125,
+    250,
+    500,
+    1000
+   ],
+   "dpi_values": [
+    100,
+    150,
+    200,
+    250,
+    300,
+    350,
+    400,
+    450,
+    500,
+    550,
+    600,
+    650,
+    700,
+    750,
+    800,
+    850,
+    900,
+    950,
+    1000,
+    1100,
+    1200,
+    1300,
+    1400,
+    1500,
+    1600,
+    1700,
+    1800,
+    1900,
+    2000,
+    2100,
+    2200,
+    2300,
+    2400,
+    2500,
+    2600,
+    2800,
+    3000,
+    3200,
+    3400,
+    3600,
+    3800,
+    4000,
+    4200,
+    4400,
+    4600,
+    4800,
+    5000,
+    5500,
+    6000,
+    6500,
+    7000,
+    7500,
+    8000,
+    8500,
+    9000,
+    9500,
+    10000,
+    10500,
+    11000,
+    11500,
+    12000,
+    12500,
+    13000,
+    13500,
+    14000,
+    14500,
+    15000,
+    15500,
+    16000,
+    16500,
+    17000,
+    17500,
+    18000,
+    18500,
+    19000,
+    19500,
+    20000,
+    20500,
+    21000,
+    21500,
+    22000,
+    22500,
+    23000,
+    23500,
+    24000,
+    24500,
+    25000,
+    25500
+   ],
+   "resolutions": [
+    {
+     "index": 0,
+     "dpi": 800,
+     "active": false,
+     "default": false,
+     "disabled": false
+    },
+    {
+     "index": 1,
+     "dpi": 1200,
+     "active": false,
+     "default": false,
+     "disabled": false
+    },
+    {
+     "index": 2,
+     "dpi": 1600,
+     "active": true,
+     "default": true,
+     "disabled": false
+    },
+    {
+     "index": 3,
+     "dpi": 2400,
+     "active": false,
+     "default": false,
+     "disabled": false
+    },
+    {
+     "index": 4,
+     "dpi": 3200,
+     "active": false,
+     "default": false,
+     "disabled": false
+    }
+   ],
+   "buttons": [
+    {
+     "index": 0,
+     "action": {
+      "type": "button",
+      "button": 1
+     },
+     "action_types": [
+      "none",
+      "button",
+      "special",
+      "key",
+      "macro"
+     ]
+    },
+    {
+     "index": 1,
+     "action": {
+      "type": "button",
+      "button": 2
+     },
+     "action_types": [
+      "none",
+      "button",
+      "special",
+      "key",
+      "macro"
+     ]
+    },
+    {
+     "index": 2,
+     "action": {
+      "type": "button",
+      "button": 3
+     },
+     "action_types": [
+      "none",
+      "button",
+      "special",
+      "key",
+      "macro"
+     ]
+    },
+    {
+     "index": 3,
+     "action": {
+      "type": "button",
+      "button": 4
+     },
+     "action_types": [
+      "none",
+      "button",
+      "special",
+      "key",
+      "macro"
+     ]
+    },
+    {
+     "index": 4,
+     "action": {
+      "type": "special",
+      "special": "resolution-alternate"
+     },
+     "action_types": [
+      "none",
+      "button",
+      "special",
+      "key",
+      "macro"
+     ]
+    },
+    {
+     "index": 5,
+     "action": {
+      "type": "button",
+      "button": 5
+     },
+     "action_types": [
+      "none",
+      "button",
+      "special",
+      "key",
+      "macro"
+     ]
+    },
+    {
+     "index": 6,
+     "action": {
+      "type": "special",
+      "special": "wheel-left"
+     },
+     "action_types": [
+      "none",
+      "button",
+      "special",
+      "key",
+      "macro"
+     ]
+    },
+    {
+     "index": 7,
+     "action": {
+      "type": "special",
+      "special": "wheel-right"
+     },
+     "action_types": [
+      "none",
+      "button",
+      "special",
+      "key",
+      "macro"
+     ]
+    },
+    {
+     "index": 8,
+     "action": {
+      "type": "special",
+      "special": "profile-cycle-up"
+     },
+     "action_types": [
+      "none",
+      "button",
+      "special",
+      "key",
+      "macro"
+     ]
+    },
+    {
+     "index": 9,
+     "action": {
+      "type": "special",
+      "special": "resolution-up"
+     },
+     "action_types": [
+      "none",
+      "button",
+      "special",
+      "key",
+      "macro"
+     ]
+    },
+    {
+     "index": 10,
+     "action": {
+      "type": "special",
+      "special": "resolution-down"
+     },
+     "action_types": [
+      "none",
+      "button",
+      "special",
+      "key",
+      "macro"
+     ]
+    }
+   ]
+  }
+ ]
+}

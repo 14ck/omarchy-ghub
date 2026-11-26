@@ -1,0 +1,459 @@
+#!/usr/bin/env python3
+"""gctl: JSON control for the Logitech G502 X LS through ratbagd (libratbag).
+
+Every command prints exactly one JSON object on stdout. Success is
+{"ok": true, ...}; failure is {"ok": false, "error": "..."} with a non-zero
+exit. Write commands commit to the mouse's onboard memory and then print the
+fresh status, so the UI can refresh from a single call.
+
+  gctl status
+  gctl battery                   sysfs only, no ratbagd; cheap enough to poll
+  gctl profile use|enable|disable <n>
+  gctl profile rename <n> <name>
+  gctl dpi set <stage> <dpi> [--profile N]
+  gctl dpi use|default <stage> [--profile N]
+  gctl rate set <hz> [--profile N]
+  gctl button set <n> <action> [--profile N]
+  gctl debug-snapshot            raw ratbagd state, used for test fixtures
+
+Button actions:
+  none                    disable the button
+  button:<n>              act as mouse button n (1 = left, 2 = right, ...)
+  special:<name>          e.g. special:profile-cycle-up, special:second-mode
+  key:<name>              one key, e.g. key:f13 or key:KEY_VOLUMEUP
+  combo:<mods+key>        e.g. combo:ctrl+shift+t (stored as an onboard macro)
+  macro:<steps>           space-separated: +KEY press, -KEY release,
+                          KEY tap, 50ms wait. e.g. "macro:+ctrl c -ctrl"
+"""
+
+import argparse
+import glob
+import json
+import os
+import sys
+
+from evdev import ecodes
+
+BUS = "org.freedesktop.ratbag1"
+ROOT = "/org/freedesktop/ratbag1"
+# The wireless id; the random ratbagctl name and the hidraw node both change.
+MODEL_PREFIX = os.environ.get("GCTL_MODEL", "usb:046d:409f")
+POWER_SUPPLY = "/sys/class/power_supply"
+
+ACTION_NONE, ACTION_BUTTON, ACTION_SPECIAL, ACTION_KEY, ACTION_MACRO = range(5)
+ACTION_NAMES = ["none", "button", "special", "key", "macro"]
+
+# Same order as libratbag's enum ratbag_button_action_special, starting at 1 << 30.
+SPECIAL_BASE = 1 << 30
+SPECIALS = [
+    "unknown", "doubleclick", "wheel-left", "wheel-right", "wheel-up",
+    "wheel-down", "ratchet-mode-switch", "resolution-cycle-up",
+    "resolution-cycle-down", "resolution-up", "resolution-down",
+    "resolution-alternate", "resolution-default", "profile-cycle-up",
+    "profile-cycle-down", "profile-up", "profile-down", "second-mode",
+    "battery-level",
+]
+
+MACRO_PRESS, MACRO_RELEASE, MACRO_WAIT = 1, 2, 3
+
+MODIFIERS = {
+    "ctrl": "KEY_LEFTCTRL", "control": "KEY_LEFTCTRL",
+    "shift": "KEY_LEFTSHIFT", "alt": "KEY_LEFTALT",
+    "super": "KEY_LEFTMETA", "meta": "KEY_LEFTMETA", "win": "KEY_LEFTMETA",
+}
+
+
+class GctlError(Exception):
+    pass
+
+
+# ---------------------------------------------------------------- keys
+
+def key_code(name):
+    """'f13', 'KEY_F13', 'ctrl' -> evdev code."""
+    n = MODIFIERS.get(name.lower(), name).upper()
+    if not n.startswith(("KEY_", "BTN_")):
+        n = "KEY_" + n
+    code = ecodes.ecodes.get(n)
+    if code is None:
+        raise GctlError(f"unknown key '{name}'")
+    return code
+
+
+def key_name(code):
+    name = ecodes.KEY.get(code) or ecodes.BTN.get(code)
+    if isinstance(name, list):
+        name = name[0]
+    return name or str(code)
+
+
+# ---------------------------------------------------------------- mappings
+
+def decode_macro(entries):
+    steps = []
+    down = set()
+    well_formed = True
+    for kind, value in entries:
+        if kind == MACRO_PRESS:
+            steps.append({"press": key_name(value)})
+            down.add(value)
+        elif kind == MACRO_RELEASE:
+            steps.append({"release": key_name(value)})
+            if value not in down:
+                well_formed = False
+            down.discard(value)
+        elif kind == MACRO_WAIT:
+            steps.append({"wait": value})
+    # G Hub macros read back through libratbag can be truncated or mismatched;
+    # the UI shows those as read-only instead of round-tripping them.
+    return {"steps": steps, "well_formed": well_formed and not down}
+
+
+def decode_mapping(mapping):
+    kind, value = mapping
+    if kind == ACTION_BUTTON:
+        return {"type": "button", "button": value}
+    if kind == ACTION_SPECIAL:
+        i = value - SPECIAL_BASE
+        return {"type": "special", "special": SPECIALS[i] if 0 <= i < len(SPECIALS) else "unknown"}
+    if kind == ACTION_KEY:
+        return {"type": "key", "key": key_name(value)}
+    if kind == ACTION_MACRO:
+        return {"type": "macro", **decode_macro(value)}
+    return {"type": "none"}
+
+
+def parse_macro(spec):
+    entries = []
+    for tok in spec.split():
+        if tok.endswith("ms") and tok[:-2].isdigit():
+            entries.append((MACRO_WAIT, int(tok[:-2])))
+        elif tok[0] == "+":
+            entries.append((MACRO_PRESS, key_code(tok[1:])))
+        elif tok[0] == "-":
+            entries.append((MACRO_RELEASE, key_code(tok[1:])))
+        else:
+            code = key_code(tok)
+            entries += [(MACRO_PRESS, code), (MACRO_RELEASE, code)]
+    if not entries:
+        raise GctlError("empty macro")
+    return entries
+
+
+def parse_combo(spec):
+    *mods, key = spec.split("+")
+    mod_codes = [key_code(m) for m in mods]
+    code = key_code(key)
+    return ([(MACRO_PRESS, m) for m in mod_codes]
+            + [(MACRO_PRESS, code), (MACRO_RELEASE, code)]
+            + [(MACRO_RELEASE, m) for m in reversed(mod_codes)])
+
+
+def parse_action(spec):
+    """Action string -> (action type, value) as ratbagd's Mapping wants it."""
+    kind, _, arg = spec.partition(":")
+    kind = kind.lower()
+    if kind == "none":
+        return ACTION_NONE, 0
+    if not arg:
+        raise GctlError(f"action '{spec}' needs a value after ':'")
+    if kind == "button":
+        if not arg.isdigit() or int(arg) < 1:
+            raise GctlError(f"bad button number '{arg}'")
+        return ACTION_BUTTON, int(arg)
+    if kind == "special":
+        if arg not in SPECIALS[1:]:
+            raise GctlError(f"unknown special '{arg}' (one of: {', '.join(SPECIALS[1:])})")
+        return ACTION_SPECIAL, SPECIAL_BASE + SPECIALS.index(arg)
+    if kind == "key":
+        return ACTION_KEY, key_code(arg)
+    if kind == "combo":
+        return ACTION_MACRO, parse_combo(arg)
+    if kind == "macro":
+        return ACTION_MACRO, parse_macro(arg)
+    raise GctlError(f"unknown action type '{kind}'")
+
+
+# ---------------------------------------------------------------- status
+
+def resolution_dpi(value):
+    # A plain u, or (x, y) on mice with separate axes.
+    return value[0] if isinstance(value, (list, tuple)) else value
+
+
+def read_battery(root=POWER_SUPPLY):
+    paths = sorted(glob.glob(os.path.join(root, "hidpp_battery_*")))
+
+    def read(path, name):
+        try:
+            with open(os.path.join(path, name)) as f:
+                return f.read().strip()
+        except OSError:
+            return None
+
+    for path in sorted(paths, key=lambda p: "G502" not in (read(p, "model_name") or "")):
+        capacity = read(path, "capacity")
+        if capacity is not None:
+            return {"percent": int(capacity), "status": read(path, "status")}
+    return None
+
+
+def build_status(snap, battery):
+    profiles = []
+    for p in snap["profiles"]:
+        resolutions = [{
+            "index": r["Index"],
+            "dpi": resolution_dpi(r["Resolution"]),
+            "active": r["IsActive"],
+            "default": r["IsDefault"],
+            "disabled": r["IsDisabled"],
+        } for r in p["resolutions"]]
+        profiles.append({
+            "index": p["Index"],
+            "name": p["Name"],
+            "enabled": not p["Disabled"],
+            "active": p["IsActive"],
+            "dirty": p["IsDirty"],
+            "report_rate": p["ReportRate"],
+            "report_rates": list(p["ReportRates"]),
+            "dpi_values": list(p["resolutions"][0]["Resolutions"]) if p["resolutions"] else [],
+            "resolutions": resolutions,
+            "buttons": [{
+                "index": b["Index"],
+                "action": decode_mapping(b["Mapping"]),
+                "action_types": [ACTION_NAMES[t] for t in b["ActionTypes"] if t < len(ACTION_NAMES)],
+            } for b in p["buttons"]],
+        })
+    active = next((p["index"] for p in profiles if p["active"]), None)
+    return {
+        "ok": True,
+        "device": {"name": snap["device"]["Name"], "model": snap["device"]["Model"]},
+        "battery": battery,
+        "active_profile": active,
+        "profiles": profiles,
+    }
+
+
+# ---------------------------------------------------------------- lookups
+
+def pick_profile(snap, index):
+    """The requested profile, or the active one when index is None."""
+    if index is None:
+        for p in snap["profiles"]:
+            if p["IsActive"]:
+                return p
+        raise GctlError("no active profile")
+    for p in snap["profiles"]:
+        if p["Index"] == index:
+            return p
+    raise GctlError(f"no profile {index} (0-{len(snap['profiles']) - 1})")
+
+
+def pick(items, index, what):
+    for item in items:
+        if item["Index"] == index:
+            return item
+    raise GctlError(f"no {what} {index} (0-{len(items) - 1})")
+
+
+# ---------------------------------------------------------------- ratbagd
+
+class Ratbagd:
+    """Thin system-bus client. Tests swap in a fake with the same methods."""
+
+    def __init__(self):
+        from gi.repository import Gio, GLib
+        self.Gio, self.GLib = Gio, GLib
+        try:
+            self.bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
+        except GLib.Error as e:
+            raise GctlError(f"system bus unavailable: {e.message}")
+
+    def _call(self, path, iface, method, args=None, reply=None):
+        try:
+            result = self.bus.call_sync(
+                BUS, path, iface, method, args,
+                self.GLib.VariantType(reply) if reply else None,
+                self.Gio.DBusCallFlags.NONE, -1, None)
+        except self.GLib.Error as e:
+            if "ServiceUnknown" in e.message or "not activatable" in e.message:
+                raise GctlError("ratbagd is not running (systemctl enable --now ratbagd)")
+            raise GctlError(f"ratbagd: {e.message}")
+        return result.unpack() if result is not None else None
+
+    def props(self, path, iface):
+        return self._call(path, "org.freedesktop.DBus.Properties", "GetAll",
+                          self.GLib.Variant("(s)", (f"{BUS}.{iface}",)), "(a{sv})")[0]
+
+    def set(self, path, iface, prop, signature, value):
+        self._call(path, "org.freedesktop.DBus.Properties", "Set",
+                   self.GLib.Variant("(ssv)", (f"{BUS}.{iface}", prop, self.GLib.Variant(signature, value))))
+
+    def set_mapping(self, path, kind, value):
+        inner = self.GLib.Variant("a(uu)" if kind == ACTION_MACRO else "u", value)
+        self.set(path, "Button", "Mapping", "(uv)", (kind, inner))
+
+    def set_resolution(self, path, dpi, separate_axes):
+        # The property itself is typed v, so the u or (uu) goes inside another variant.
+        inner = self.GLib.Variant("(uu)", (dpi, dpi)) if separate_axes else self.GLib.Variant("u", dpi)
+        self.set(path, "Resolution", "Resolution", "v", inner)
+
+    def method(self, path, iface, name):
+        out = self._call(path, f"{BUS}.{iface}", name)
+        return out[0] if out else 0
+
+
+def snapshot(rb):
+    devices = rb.props(ROOT, "Manager")["Devices"]
+    for dev_path in devices:
+        dev = rb.props(dev_path, "Device")
+        if dev["Model"].startswith(MODEL_PREFIX):
+            break
+    else:
+        raise GctlError(
+            f"no {MODEL_PREFIX} device in ratbagd. If the mouse is on, the libratbag "
+            ".device patch is probably missing (rerun setup)")
+    profiles = []
+    for p_path in dev["Profiles"]:
+        p = dict(rb.props(p_path, "Profile"), _path=p_path)
+        p["resolutions"] = [dict(rb.props(r, "Resolution"), _path=r) for r in p["Resolutions"]]
+        p["buttons"] = [dict(rb.props(b, "Button"), _path=b) for b in p["Buttons"]]
+        profiles.append(p)
+    return {"device": dict(dev, _path=dev_path), "profiles": profiles}
+
+
+def check(code, what):
+    if code != 0:
+        raise GctlError(f"{what} failed (ratbagd error {code})")
+
+
+def commit(rb, snap):
+    check(rb.method(snap["device"]["_path"], "Device", "Commit"), "commit")
+
+
+# ---------------------------------------------------------------- commands
+
+def cmd_profile(rb, snap, args):
+    p = pick_profile(snap, args.index)
+    if args.op == "use":
+        if p["Disabled"]:
+            raise GctlError(f"profile {args.index} is disabled; enable it first")
+        check(rb.method(p["_path"], "Profile", "SetActive"), "profile use")
+    elif args.op in ("enable", "disable"):
+        if args.op == "disable" and p["IsActive"]:
+            raise GctlError("can't disable the active profile")
+        rb.set(p["_path"], "Profile", "Disabled", "b", args.op == "disable")
+    elif args.op == "rename":
+        if args.name is None:
+            raise GctlError("profile rename needs a name")
+        rb.set(p["_path"], "Profile", "Name", "s", args.name)
+    commit(rb, snap)
+
+
+def cmd_dpi(rb, snap, args):
+    p = pick_profile(snap, args.profile)
+    r = pick(p["resolutions"], args.stage, "DPI stage")
+    if args.op == "set":
+        if args.dpi is None:
+            raise GctlError("dpi set needs a value")
+        allowed = list(r["Resolutions"])
+        if args.dpi not in allowed:
+            nearest = min(allowed, key=lambda v: abs(v - args.dpi))
+            raise GctlError(f"{args.dpi} dpi isn't supported (nearest: {nearest})")
+        rb.set_resolution(r["_path"], args.dpi, isinstance(r["Resolution"], (list, tuple)))
+    elif args.op == "use":
+        check(rb.method(r["_path"], "Resolution", "SetActive"), "dpi use")
+    elif args.op == "default":
+        check(rb.method(r["_path"], "Resolution", "SetDefault"), "dpi default")
+    commit(rb, snap)
+
+
+def cmd_rate(rb, snap, args):
+    p = pick_profile(snap, args.profile)
+    if args.hz not in p["ReportRates"]:
+        raise GctlError(f"{args.hz} Hz isn't supported ({', '.join(map(str, p['ReportRates']))})")
+    rb.set(p["_path"], "Profile", "ReportRate", "u", args.hz)
+    commit(rb, snap)
+
+
+def cmd_button(rb, snap, args):
+    p = pick_profile(snap, args.profile)
+    b = pick(p["buttons"], args.index, "button")
+    kind, value = parse_action(args.action)
+    if kind not in b["ActionTypes"]:
+        raise GctlError(f"button {args.index} can't take a {ACTION_NAMES[kind]} action")
+    rb.set_mapping(b["_path"], kind, value)
+    commit(rb, snap)
+
+
+class JsonArgParser(argparse.ArgumentParser):
+    def error(self, message):
+        emit({"ok": False, "error": message})
+        sys.exit(2)
+
+
+def build_parser():
+    ap = JsonArgParser(prog="gctl", description=__doc__,
+                       formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("status")
+    sub.add_parser("battery")
+    sub.add_parser("debug-snapshot")
+
+    pr = sub.add_parser("profile")
+    pr.add_argument("op", choices=["use", "enable", "disable", "rename"])
+    pr.add_argument("index", type=int)
+    pr.add_argument("name", nargs="?")
+
+    dp = sub.add_parser("dpi")
+    dp.add_argument("op", choices=["set", "use", "default"])
+    dp.add_argument("stage", type=int)
+    dp.add_argument("dpi", type=int, nargs="?")
+    dp.add_argument("--profile", type=int)
+
+    ra = sub.add_parser("rate")
+    ra.add_argument("op", choices=["set"])
+    ra.add_argument("hz", type=int)
+    ra.add_argument("--profile", type=int)
+
+    bu = sub.add_parser("button")
+    bu.add_argument("op", choices=["set"])
+    bu.add_argument("index", type=int)
+    bu.add_argument("action")
+    bu.add_argument("--profile", type=int)
+    return ap
+
+
+COMMANDS = {"profile": cmd_profile, "dpi": cmd_dpi, "rate": cmd_rate, "button": cmd_button}
+
+
+def run(argv, rb_factory, battery_root=POWER_SUPPLY):
+    args = build_parser().parse_args(argv)
+    if args.cmd == "battery":
+        return {"ok": True, "battery": read_battery(battery_root)}
+    rb = rb_factory()
+    snap = snapshot(rb)
+    if args.cmd == "debug-snapshot":
+        return snap
+    if args.cmd in COMMANDS:
+        COMMANDS[args.cmd](rb, snap, args)
+        snap = snapshot(rb)
+    return build_status(snap, read_battery(battery_root))
+
+
+def emit(obj):
+    json.dump(obj, sys.stdout, ensure_ascii=False)
+    sys.stdout.write("\n")
+
+
+def main(argv):
+    try:
+        emit(run(argv, Ratbagd))
+    except GctlError as e:
+        emit({"ok": False, "error": str(e)})
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
