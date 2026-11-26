@@ -18,7 +18,7 @@ The plan this follows lives in the dotfiles repo
 ```
 sudo pacman -S libratbag
 sudo systemctl enable --now ratbagd
-ln -s ~/Projects/omarchy-g502 ~/.config/omarchy/plugins/io.github.simplj.g502
+ln -s ~/Projects/omarchy-ghub ~/.config/omarchy/plugins/io.github.simplj.g502
 ```
 
 Then add `{ "id": "io.github.simplj.g502" }` to a section of `bar.layout`
