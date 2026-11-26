@@ -17,7 +17,7 @@ fresh status, so the UI can refresh from a single call.
   gctl debug-snapshot            raw ratbagd state, used for test fixtures
 
 Software layer (no ratbagd needed except for app switching), stored in
-~/.config/omarchy/g502/config.json and driven by hypr/g502.lua:
+~/.config/omarchy/ghub/config.json and driven by hypr/ghub.lua:
   gctl layer                     show the config
   gctl macro set <key> <steps> [--shift]
   gctl macro clear <key> [--shift]
@@ -61,7 +61,7 @@ ROOT = "/org/freedesktop/ratbag1"
 MODEL_PREFIX = os.environ.get("GCTL_MODEL", "usb:046d:409f")
 POWER_SUPPLY = "/sys/class/power_supply"
 CONFIG_PATH = os.environ.get("GCTL_CONFIG") or os.path.join(
-    os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "omarchy", "g502", "config.json")
+    os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "omarchy", "ghub", "config.json")
 
 # Keys the software layer listens for. F20-F22 are left out: XKB maps them to
 # mic mute and the touchpad toggles, which Omarchy binds.

@@ -281,7 +281,7 @@ class Steps(unittest.TestCase):
 class Layer(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
-        self.config = str(pathlib.Path(self.dir.name, "g502", "config.json"))
+        self.config = str(pathlib.Path(self.dir.name, "ghub", "config.json"))
         self.ran = []
         self.rb = FakeRatbagd()
         self.ratbagd_used = False

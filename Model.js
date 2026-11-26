@@ -155,7 +155,7 @@ var MODIFIER_KEYS = {
   KEY_LEFTMETA: "Super", KEY_RIGHTMETA: "Super"
 }
 
-// Keys hypr/g502.lua binds; matches SOFT_KEYS in bin/gctl. F20-F22 are left
+// Keys hypr/ghub.lua binds; matches SOFT_KEYS in bin/gctl. F20-F22 are left
 // out because XKB maps them to mic mute and the touchpad toggles.
 var SOFT_KEYS = ["f13", "f14", "f15", "f16", "f17", "f18", "f19", "f23", "f24"]
 

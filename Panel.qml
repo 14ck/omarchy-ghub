@@ -11,8 +11,8 @@ import "Model.js" as Model
 // guesses what the mouse ended up with.
 Panel {
   id: root
-  moduleName: "io.github.simplj.g502"
-  ipcTarget: "g502"
+  moduleName: "io.github.simplj.ghub"
+  ipcTarget: "ghub"
   // Own the IpcHandler so `tab` can sit next to the standard methods.
   manageIpc: false
 
@@ -26,7 +26,7 @@ Panel {
 
   property var battery: null
   property var status: null
-  // Software layer (macros, G-Shift, app rules) from ~/.config/omarchy/g502.
+  // Software layer (macros, G-Shift, app rules) from ~/.config/omarchy/ghub.
   property var softLayer: null
   // `hyprctl clients -j`, for the Apps tab's add list.
   property string clients: "[]"
@@ -111,14 +111,14 @@ Panel {
   }
 
   IpcHandler {
-    target: "g502"
+    target: "ghub"
 
     function open(): void { root.open() }
     function close(): void { root.close() }
     function show(): void { root.open() }
     function hide(): void { root.close() }
     function toggle(): void { root.toggle() }
-    // omarchy-shell g502 tab macros
+    // omarchy-shell ghub tab macros
     function tab(name: string): void {
       if (["dpi", "buttons", "macros", "apps", "profiles"].indexOf(name) === -1) return
       root.tab = name

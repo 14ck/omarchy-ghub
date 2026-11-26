@@ -1,5 +1,5 @@
 -- G502 X software layer. Loaded from ~/.config/hypr/bindings.lua; the same
--- file for every config, since gctl reads ~/.config/omarchy/g502/config.json
+-- file for every config, since gctl reads ~/.config/omarchy/ghub/config.json
 -- on each call to decide what to do.
 --
 -- Buttons set to F13-F19/F23/F24 in the panel's Buttons tab arrive here. They
@@ -7,7 +7,7 @@
 -- (XF86Tools, XF86Launch5...). F20-F22 are left alone: XKB maps them to mic
 -- mute and the touchpad toggles, which Omarchy binds.
 
-local plugin = (os.getenv("HOME") or "") .. "/.config/omarchy/plugins/io.github.simplj.g502"
+local plugin = (os.getenv("HOME") or "") .. "/.config/omarchy/plugins/io.github.simplj.ghub"
 local gctl = plugin .. "/bin/gctl"
 
 -- Software key -> XKB keycode (evdev code + 8).

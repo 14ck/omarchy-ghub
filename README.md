@@ -11,17 +11,17 @@ macros that type text or run commands, a held G-Shift layer, and switching
 the onboard profile per app.
 
 The plan this follows lives in the dotfiles repo
-(`omarchy-simplj/plans/g502-plugin.md`).
+(`omarchy-simplj/plans/ghub-plugin.md`).
 
 ## Install
 
 ```
 sudo pacman -S libratbag
 sudo systemctl enable --now ratbagd
-ln -s ~/Projects/omarchy-ghub ~/.config/omarchy/plugins/io.github.simplj.g502
+ln -s ~/Projects/omarchy-ghub ~/.config/omarchy/plugins/io.github.simplj.ghub
 ```
 
-Then add `{ "id": "io.github.simplj.g502" }` to a section of `bar.layout`
+Then add `{ "id": "io.github.simplj.ghub" }` to a section of `bar.layout`
 in `~/.config/omarchy/shell.json`. The shell picks it up without a restart.
 
 For the software layer, load the Hyprland module at the end of
@@ -30,12 +30,12 @@ layer also needs `wtype`, which Omarchy ships.
 
 ```lua
 do
-  local path = os.getenv("HOME") .. "/.config/omarchy/plugins/io.github.simplj.g502/hypr/g502.lua"
+  local path = os.getenv("HOME") .. "/.config/omarchy/plugins/io.github.simplj.ghub/hypr/ghub.lua"
   local file = io.open(path, "r")
   if file then
     file:close()
     local ok, err = pcall(dofile, path)
-    if not ok then print("g502.lua: " .. tostring(err)) end
+    if not ok then print("ghub.lua: " .. tostring(err)) end
   end
 end
 ```
@@ -88,9 +88,9 @@ the kernel updates it.
 
 ## Opening the panel
 
-Click the icon, or use `omarchy-shell g502 toggle`. To open a given tab,
+Click the icon, or use `omarchy-shell ghub toggle`. To open a given tab,
 for example from a keybind, run
-`omarchy-shell g502 tab dpi|buttons|macros|apps|profiles`.
+`omarchy-shell ghub tab dpi|buttons|macros|apps|profiles`.
 
 ## Buttons
 
@@ -135,11 +135,11 @@ it. The optional fallback profile covers every other app. Focus changes
 are debounced by 400 ms, and a switch only happens when the profile
 actually differs. Without any rules or a fallback, ratbagd isn't touched.
 
-**How it fits together.** `hypr/g502.lua` binds the nine keys by key code
+**How it fits together.** `hypr/ghub.lua` binds the nine keys by key code
 (XKB gives most of them other names, like XF86Tools). On a press it runs
 `gctl macro run <key> --held <other keys>`. It also hooks `window.active`
 to run `gctl app focus <class>`. Everything else is in
-`~/.config/omarchy/g502/config.json`, which the panel and `gctl macro`,
+`~/.config/omarchy/ghub/config.json`, which the panel and `gctl macro`,
 `gctl gshift` and `gctl app` edit. Errors from button presses and focus
 changes show up as notifications, since nothing reads their output.
 
