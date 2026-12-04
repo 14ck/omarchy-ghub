@@ -34,6 +34,8 @@ Panel {
   property string tab: "dpi"
   // Button index whose free-form key/combo entry is open, or -1.
   property int customButton: -1
+  // The same for the G-Shift tab.
+  property int customShift: -1
   // gctl commands waiting their turn; each one commits to the mouse, so they
   // run strictly one after another.
   property var queue: []
@@ -107,7 +109,10 @@ Panel {
 
   onOpenedChanged: {
     if (opened) refresh()
-    else customButton = -1
+    else {
+      customButton = -1
+      customShift = -1
+    }
   }
 
   IpcHandler {
@@ -120,7 +125,7 @@ Panel {
     function toggle(): void { root.toggle() }
     // omarchy-shell ghub tab macros
     function tab(name: string): void {
-      if (["dpi", "buttons", "macros", "apps", "profiles"].indexOf(name) === -1) return
+      if (["dpi", "buttons", "gshift", "macros", "apps", "profiles"].indexOf(name) === -1) return
       root.tab = name
       root.open()
     }
@@ -189,7 +194,10 @@ Panel {
     bar: root.bar
     open: root.opened
     focusTarget: keyCatcher
-    contentWidth: panel.fittedContentWidth(Style.space(360))
+    // Wide enough for the tab row, which doesn't wrap. contentWidth is the
+    // whole card, so the padding and border go on top.
+    contentWidth: panel.fittedContentWidth(Math.max(Style.space(360), tabs.implicitWidth
+      + panel.padding * 2 + Border.left(panel.borderSpec) + Border.right(panel.borderSpec)))
     contentHeight: panel.fittedContentHeight(column.implicitHeight)
 
     PanelKeyCatcher {
@@ -289,12 +297,13 @@ Panel {
         }
 
         ButtonGroup {
+          id: tabs
           visible: root.profile !== null
           value: root.tab
           options: [
             { value: "dpi", label: "DPI" }, { value: "buttons", label: "Buttons" },
-            { value: "macros", label: "Macros" }, { value: "apps", label: "Apps" },
-            { value: "profiles", label: "Profiles" }
+            { value: "gshift", label: "G-Shift" }, { value: "macros", label: "Macros" },
+            { value: "apps", label: "Apps" }, { value: "profiles", label: "Profiles" }
           ]
           foreground: root.bar.foreground
           fontFamily: root.bar.fontFamily
@@ -471,14 +480,14 @@ Panel {
           }
         }
 
-        // ---------- Macros: what the software keys do ----------
+        // ---------- G-Shift: the buttons again, with G-Shift held ----------
         Column {
-          visible: root.profile !== null && root.tab === "macros"
+          visible: root.profile !== null && root.tab === "gshift"
           width: parent.width
-          spacing: Style.space(8)
+          spacing: Style.space(6)
 
           PanelSectionHeader {
-            text: "G-SHIFT (HOLD FOR THE SECOND LAYER)"
+            text: "G-SHIFT KEY (HOLD FOR THE SECOND LAYER)"
             foreground: root.bar.foreground
             fontFamily: root.bar.fontFamily
           }
@@ -491,6 +500,123 @@ Panel {
             fontFamily: root.bar.fontFamily
             onChanged: function(v) { root.run(["gshift", "set", v]) }
           }
+
+          Text {
+            visible: !(root.softLayer && root.softLayer.gshift)
+            width: parent.width
+            wrapMode: Text.Wrap
+            textFormat: Text.PlainText
+            text: "Set the button you want to hold to one of F13–F19, F23 or F24 on the Buttons tab, then pick that key here."
+            color: root.bar.foreground
+            opacity: 0.6
+            font.family: root.bar.fontFamily
+            font.pixelSize: Style.font.caption
+          }
+
+          PanelSectionHeader {
+            visible: !!(root.softLayer && root.softLayer.gshift)
+            text: "WITH G-SHIFT HELD · " + Model.profileLabel(root.profile).toUpperCase()
+            foreground: root.bar.foreground
+            fontFamily: root.bar.fontFamily
+          }
+
+          Repeater {
+            model: Model.shiftRows(root.profile, root.softLayer)
+
+            Column {
+              id: shiftRow
+              required property var modelData
+              width: parent.width
+              spacing: Style.space(4)
+
+              Row {
+                width: parent.width
+                spacing: Style.space(6)
+
+                Text {
+                  id: shiftLabel
+                  width: Style.space(118)
+                  height: shiftDropdown.height
+                  verticalAlignment: Text.AlignVCenter
+                  textFormat: Text.PlainText
+                  text: shiftRow.modelData.name
+                  color: root.bar.foreground
+                  font.family: root.bar.fontFamily
+                  font.pixelSize: Style.font.bodySmall
+                  elide: Text.ElideRight
+                }
+
+                Dropdown {
+                  id: shiftDropdown
+                  visible: shiftRow.modelData.note === ""
+                  width: parent.width - shiftLabel.width - parent.spacing
+                  showLabel: false
+                  value: root.customShift === shiftRow.modelData.index ? Model.CUSTOM : shiftRow.modelData.spec
+                  options: shiftRow.modelData.options
+                  fontFamily: root.bar.fontFamily
+                  onChanged: function(v) {
+                    if (v === Model.CUSTOM) {
+                      root.customShift = shiftRow.modelData.index
+                      return
+                    }
+                    root.customShift = -1
+                    if (v !== shiftRow.modelData.spec)
+                      root.runAll(Model.shiftCommands(root.profile, shiftRow.modelData, v))
+                  }
+                }
+
+                Text {
+                  visible: shiftRow.modelData.note !== ""
+                  width: parent.width - shiftLabel.width - parent.spacing
+                  height: shiftLabel.height
+                  verticalAlignment: Text.AlignVCenter
+                  textFormat: Text.PlainText
+                  text: shiftRow.modelData.note
+                  color: root.bar.foreground
+                  opacity: 0.6
+                  font.family: root.bar.fontFamily
+                  font.pixelSize: Style.font.bodySmall
+                  elide: Text.ElideRight
+                }
+              }
+
+              TextField {
+                visible: root.customShift === shiftRow.modelData.index
+                x: shiftLabel.width + Style.space(6)
+                width: parent.width - x
+                placeholderText: "Steps, e.g. ctrl+c or text:\"hi\""
+                foreground: root.bar.foreground
+                font.family: root.bar.fontFamily
+                font.pixelSize: Style.font.bodySmall
+                onVisibleChanged: if (visible) { text = ""; forceActiveFocus() }
+                onAccepted: {
+                  var steps = text.trim()
+                  root.customShift = -1
+                  if (steps) root.runAll(Model.shiftCommands(root.profile, shiftRow.modelData, steps))
+                  keyCatcher.forceActiveFocus()
+                }
+              }
+            }
+          }
+
+          Text {
+            visible: !!(root.softLayer && root.softLayer.gshift)
+            width: parent.width
+            wrapMode: Text.Wrap
+            textFormat: Text.PlainText
+            text: "Buttons left on Same as normal work as usual while G-Shift is held. DPI and profile buttons act on the mouse itself, so G-Shift can't catch them; move them to a mouse button or key first."
+            color: root.bar.foreground
+            opacity: 0.6
+            font.family: root.bar.fontFamily
+            font.pixelSize: Style.font.caption
+          }
+        }
+
+        // ---------- Macros: what the software keys do ----------
+        Column {
+          visible: root.profile !== null && root.tab === "macros"
+          width: parent.width
+          spacing: Style.space(8)
 
           PanelSectionHeader {
             text: "SOFTWARE MACROS"
@@ -533,21 +659,6 @@ Panel {
                 }
               }
 
-              TextField {
-                visible: root.softLayer !== null && !!root.softLayer.gshift
-                width: parent.width
-                text: macroRow.modelData.shifted
-                placeholderText: "With G-Shift held"
-                foreground: root.bar.foreground
-                font.family: root.bar.fontFamily
-                font.pixelSize: Style.font.bodySmall
-                onAccepted: {
-                  if (text !== macroRow.modelData.shifted)
-                    root.run(text.trim() ? ["macro", "set", macroRow.modelData.key, text.trim(), "--shift"]
-                                         : ["macro", "clear", macroRow.modelData.key, "--shift"])
-                  keyCatcher.forceActiveFocus()
-                }
-              }
             }
           }
 

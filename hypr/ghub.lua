@@ -20,25 +20,76 @@ local function quote(s)
   return "'" .. tostring(s):gsub("'", "'\\''") .. "'"
 end
 
--- Which software keys are down right now. gctl gets the others with every
--- press, so a held G-Shift key can switch the press to its shifted macro.
-local held = {}
+local function run(args)
+  hl.exec_cmd(quote(gctl) .. " " .. args)
+end
+
+-- G-Shift. While its key is down Hyprland sits in a submap holding a bind for
+-- each button with a G-Shift action in the active profile (plus the other
+-- software keys, so their macros still run). Buttons without one aren't bound
+-- and work as usual. gctl works the binds out from ratbagd and pushes them
+-- with `hyprctl eval 'ghub_shift{...}'` whenever the config, a button or the
+-- profile changes.
+--
+-- Each distinct set of binds gets its own submap, made once and reused when
+-- the same set comes back. Binds are never removed: hl.unbind and
+-- Keybind:remove drop the key from every submap (taking the G-Shift key's own
+-- bind with it), and Keybind:set_enabled crashed Hyprland 0.56.2.
+local SUBMAP = "ghub-shift"
+-- gctl's clicks come from this uinput device; skipping it stops a shifted
+-- click from setting off another button's shifted action.
+local not_virtual = { inclusive = false, list = { "ghub-virtual" } }
+local shift = { gshift = nil, submap = nil, made = {}, count = 0 }
+
+function ghub_shift(state)
+  local name = nil
+  if state.gshift then
+    local sig = state.gshift
+    for _, bind in ipairs(state.binds) do sig = sig .. "|" .. bind[1] .. "=" .. bind[2] end
+    name = shift.made[sig]
+    if not name then
+      shift.count = shift.count + 1
+      name = SUBMAP .. "-" .. shift.count
+      hl.define_submap(name, function()
+        for _, bind in ipairs(state.binds) do
+          local args = bind[2]
+          hl.bind(bind[1], function() run(args) end, { device = not_virtual })
+        end
+      end)
+      shift.made[sig] = name
+    end
+  end
+  shift.gshift, shift.submap = state.gshift, name
+  -- Held right now (the push on each G-Shift press lands here): move to the new set.
+  local current = hl.get_current_submap()
+  if current:sub(1, #SUBMAP) == SUBMAP and current ~= name then
+    hl.dispatch(hl.dsp.submap(name or "reset"))
+  end
+end
 
 for name, code in pairs(keys) do
   o.bind("code:" .. code, "G502 " .. name:upper(), function()
-    local others = {}
-    for k in pairs(held) do
-      if k ~= name then others[#others + 1] = k end
+    if shift.gshift == "code:" .. code then
+      hl.dispatch(hl.dsp.submap(shift.submap))
+      -- Catches a profile changed on the mouse itself since the last push.
+      run("gshift sync")
+      return
     end
-    held[name] = true
-    local cmd = quote(gctl) .. " macro run " .. name
-    if #others > 0 then cmd = cmd .. " --held " .. table.concat(others, ",") end
-    hl.exec_cmd(cmd)
+    run("macro run " .. name)
   end)
-  o.bind("code:" .. code, "G502 " .. name:upper() .. " released", function()
-    held[name] = nil
-  end, { release = true })
+  -- Leaving G-Shift. Hyprland only fires a release bind in the submap the
+  -- press was handled in (here, the default one), so this lives outside the
+  -- G-Shift submaps and is universal to catch the release from inside them.
+  hl.bind("code:" .. code, function()
+    if shift.gshift == "code:" .. code and hl.get_current_submap():sub(1, #SUBMAP) == SUBMAP then
+      hl.dispatch(hl.dsp.submap("reset"))
+    end
+  end, { release = true, submap_universal = true })
 end
+
+-- A reload drops the pushed binds, so ask for them again.
+hl.on("hyprland.start", function() run("gshift sync") end)
+hl.on("config.reloaded", function() run("gshift sync") end)
 
 -- Per-app profiles. Focus changes are debounced so alt-tabbing through
 -- windows doesn't write each one's profile to the mouse, and a class is only
@@ -56,6 +107,6 @@ hl.on("window.active", function()
     local class = win and win.class or ""
     if class == "" or class == last_class then return end
     last_class = class
-    hl.exec_cmd(quote(gctl) .. " app focus " .. quote(class))
+    run("app focus " .. quote(class))
   end, { timeout = 400, type = "oneshot" })
 end)

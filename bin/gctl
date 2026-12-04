@@ -19,10 +19,14 @@ fresh status, so the UI can refresh from a single call.
 Software layer (no ratbagd needed except for app switching), stored in
 ~/.config/omarchy/ghub/config.json and driven by hypr/ghub.lua:
   gctl layer                     show the config
-  gctl macro set <key> <steps> [--shift]
-  gctl macro clear <key> [--shift]
-  gctl macro run <key> [--held k1,k2]   called by Hyprland on a button press
+  gctl macro set <key> <steps>
+  gctl macro clear <key>
+  gctl macro run <key>           called by Hyprland on a button press
   gctl gshift set <key|none>     the key that holds G-Shift while down
+  gctl gshift sync               push the active profile's G-Shift binds to Hyprland
+  gctl shift set <n> <action> [--profile N]   what button n does with G-Shift held
+  gctl shift clear <n> [--profile N]
+  gctl shift run <n> --profile N               called by Hyprland
   gctl app set <class> <profile> / app clear <class>
   gctl app fallback <profile|none>
   gctl app focus <class>         called by Hyprland when the window changes
@@ -42,9 +46,16 @@ more than onboard macros):
   text:"hello world"             type text
   250ms                          wait
   exec:"notify-send hi"          run a command
+
+G-Shift actions: none, button:<n>, special:<name> for the specials below, or
+software macro steps.
+  doubleclick wheel-left wheel-right wheel-up wheel-down
+  resolution-up resolution-down resolution-cycle-up resolution-cycle-down
+  resolution-default profile-cycle-up profile-cycle-down
 """
 
 import argparse
+import ctypes
 import glob
 import json
 import os
@@ -52,6 +63,7 @@ import re
 import shlex
 import subprocess
 import sys
+import time
 
 from evdev import ecodes
 
@@ -66,6 +78,25 @@ CONFIG_PATH = os.environ.get("GCTL_CONFIG") or os.path.join(
 # Keys the software layer listens for. F20-F22 are left out: XKB maps them to
 # mic mute and the touchpad toggles, which Omarchy binds.
 SOFT_KEYS = ["f13", "f14", "f15", "f16", "f17", "f18", "f19", "f23", "f24"]
+
+# G-Shift clicks and scrolls come from a short-lived uinput mouse by this
+# name. hypr/ghub.lua's G-Shift binds skip it, so a shifted click can't set
+# off another button's shifted action.
+VIRTUAL_DEVICE = "ghub-virtual"
+
+# Wheel specials -> the Hyprland bind key for that scroll, and the events that make it.
+WHEEL_BINDS = {"wheel-up": "mouse_up", "wheel-down": "mouse_down",
+               "wheel-left": "mouse_left", "wheel-right": "mouse_right"}
+WHEEL_EVENTS = {
+    "wheel-up": [(ecodes.EV_REL, ecodes.REL_WHEEL, 1), (ecodes.EV_REL, ecodes.REL_WHEEL_HI_RES, 120)],
+    "wheel-down": [(ecodes.EV_REL, ecodes.REL_WHEEL, -1), (ecodes.EV_REL, ecodes.REL_WHEEL_HI_RES, -120)],
+    "wheel-left": [(ecodes.EV_REL, ecodes.REL_HWHEEL, -1), (ecodes.EV_REL, ecodes.REL_HWHEEL_HI_RES, -120)],
+    "wheel-right": [(ecodes.EV_REL, ecodes.REL_HWHEEL, 1), (ecodes.EV_REL, ecodes.REL_HWHEEL_HI_RES, 120)],
+}
+# Specials G-Shift does through ratbagd instead of the pointer.
+DEVICE_SPECIALS = ["resolution-up", "resolution-down", "resolution-cycle-up",
+                   "resolution-cycle-down", "resolution-default", "profile-cycle-up", "profile-cycle-down"]
+SHIFT_SPECIALS = ["doubleclick", *WHEEL_EVENTS, *DEVICE_SPECIALS]
 
 ACTION_NONE, ACTION_BUTTON, ACTION_SPECIAL, ACTION_KEY, ACTION_MACRO = range(5)
 ACTION_NAMES = ["none", "button", "special", "key", "macro"]
@@ -442,6 +473,18 @@ KEYSYMS = {
 MAX_WAIT_MS = 10000
 
 
+def keysym_known(name):
+    """Whether XKB has a keysym by this name, which wtype -k needs."""
+    try:
+        xkb = ctypes.CDLL("libxkbcommon.so.0")
+    except OSError:
+        return True  # Can't check here; wtype reports it on the first press.
+    xkb.xkb_keysym_from_name.argtypes = [ctypes.c_char_p, ctypes.c_int]
+    xkb.xkb_keysym_from_name.restype = ctypes.c_uint32
+    # 1 = XKB_KEYSYM_CASE_INSENSITIVE, the same lookup wtype does.
+    return xkb.xkb_keysym_from_name(name.encode(), 1) != 0
+
+
 def parse_steps(spec):
     """'ctrl+c text:"hi" 50ms exec:"cmd"' -> step dicts."""
     try:
@@ -470,6 +513,9 @@ def parse_steps(spec):
                     raise GctlError(f"unknown modifier '{m}' in '{tok}'")
             if not key or not (len(key) == 1 or re.fullmatch(r"[A-Za-z0-9_]+", key)):
                 raise GctlError(f"bad key in '{tok}'")
+            if len(key) > 1 and not keysym_known(KEYSYMS.get(key.lower(), key)):
+                raise GctlError(f"unknown key '{key}' in '{tok}' (steps are space-separated, "
+                                "so a key is one word: left, return, XF86AudioPlay)")
             steps.append({"mods": [WTYPE_MODS[m.lower()] for m in mods], "key": key})
     if not steps:
         raise GctlError("no steps")
@@ -511,6 +557,9 @@ def wtype_plan(steps):
 
 def run_plan(plan):
     for kind, *rest in plan:
+        if kind == "pointer":
+            send_pointer(rest[0])
+            continue
         if kind == "exec":
             subprocess.Popen(["sh", "-c", rest[0]], start_new_session=True,
                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -527,8 +576,29 @@ def run_plan(plan):
             raise GctlError("wtype timed out")
 
 
+def send_pointer(frames):
+    """Each frame is a list of (type, code, value) events followed by a SYN."""
+    from evdev import UInput
+    from evdev.uinput import UInputError
+    caps = {ecodes.EV_KEY: list(range(ecodes.BTN_LEFT, ecodes.BTN_TASK + 1)),
+            ecodes.EV_REL: [ecodes.REL_X, ecodes.REL_Y, ecodes.REL_WHEEL, ecodes.REL_HWHEEL,
+                            ecodes.REL_WHEEL_HI_RES, ecodes.REL_HWHEEL_HI_RES]}
+    try:
+        ui = UInput(caps, name=VIRTUAL_DEVICE)
+    except (OSError, UInputError) as e:
+        raise GctlError(f"can't create a virtual mouse: {e}")
+    with ui:
+        # Hyprland adds the device within a few ms; events sent before that are lost.
+        time.sleep(0.05)
+        for frame in frames:
+            for event in frame:
+                ui.write(*event)
+            ui.syn()
+        time.sleep(0.05)
+
+
 def default_layer():
-    return {"gshift": None, "keys": {}, "shift_keys": {}, "apps": {}, "fallback_profile": None}
+    return {"gshift": None, "keys": {}, "shift_buttons": {}, "apps": {}, "fallback_profile": None}
 
 
 def load_layer(path):
@@ -582,29 +652,171 @@ def notify(message):
 
 def cmd_macro(args, layer, path, rb_factory, runner):
     key = soft_key(args.key)
-    table = "shift_keys" if args.shift else "keys"
     if args.op == "set":
         if not args.steps:
             raise GctlError("macro set needs steps")
         parse_steps(args.steps)
-        layer[table][key] = args.steps
+        layer["keys"][key] = args.steps
     elif args.op == "clear":
-        layer[table].pop(key, None)
+        layer["keys"].pop(key, None)
     else:
-        if key == layer["gshift"]:
-            return {"ok": True, "ran": None}
-        held = {k.strip().lower() for k in (args.held or "").split(",") if k.strip()}
-        shifted = layer["gshift"] in held
-        spec = layer["shift_keys" if shifted else "keys"].get(key)
+        # The G-Shift key only switches layers; hypr/ghub.lua handles that.
+        spec = None if key == layer["gshift"] else layer["keys"].get(key)
         if spec:
             runner(wtype_plan(parse_steps(spec)))
-        return {"ok": True, "ran": spec or None, "shifted": shifted}
+        return {"ok": True, "ran": spec}
     save_layer(path, layer)
     return layer_result(layer)
 
 
 def cmd_gshift(args, layer, path, rb_factory, runner):
+    if args.op == "sync":
+        return {"ok": True}
+    if not args.key:
+        raise GctlError("gshift set needs a key or none")
     layer["gshift"] = None if args.key.lower() == "none" else soft_key(args.key)
+    save_layer(path, layer)
+    return layer_result(layer)
+
+
+# ---------------------------------------------------------------- G-Shift
+
+def parse_shift(spec):
+    """G-Shift action -> ("none",) | ("pointer", frames) | ("device", special) | ("steps", steps)."""
+    kind, _, arg = spec.partition(":")
+    if spec == "none":
+        return ("none",)
+    if kind == "button":
+        if not arg.isdigit() or not 1 <= int(arg) <= ecodes.BTN_TASK - ecodes.BTN_LEFT + 1:
+            raise GctlError(f"bad button number '{arg}'")
+        code = ecodes.BTN_LEFT + int(arg) - 1
+        return ("pointer", [[(ecodes.EV_KEY, code, 1)], [(ecodes.EV_KEY, code, 0)]])
+    if kind == "special":
+        if arg == "doubleclick":
+            return ("pointer", [[(ecodes.EV_KEY, ecodes.BTN_LEFT, v)] for v in (1, 0, 1, 0)])
+        if arg in WHEEL_EVENTS:
+            return ("pointer", [WHEEL_EVENTS[arg]])
+        if arg in DEVICE_SPECIALS:
+            return ("device", arg)
+        raise GctlError(f"G-Shift can't do special '{arg}' (one of: {', '.join(SHIFT_SPECIALS)})")
+    return ("steps", parse_steps(spec))
+
+
+def button_event(action):
+    """The bind key Hyprland sees when a button does this, or None when the
+    action stays on the mouse (DPI and profile specials, macros)."""
+    kind = action["type"]
+    if kind == "button":
+        return f"mouse:{ecodes.BTN_LEFT + action['button'] - 1}"
+    if kind == "key":
+        try:
+            return f"code:{key_code(action['key']) + 8}"
+        except GctlError:
+            return None
+    if kind == "special":
+        return WHEEL_BINDS.get(action["special"])
+    return None
+
+
+def shift_binds(layer, profile):
+    """(G-Shift bind key, [(bind key, gctl args)]) for one status profile.
+    Inside the G-Shift submap a button with an action runs it, and the other
+    software keys keep their normal macros. Everything else isn't bound, so
+    it works as usual while G-Shift is held."""
+    if not layer["gshift"]:
+        return None, []
+    gshift = f"code:{key_code(layer['gshift']) + 8}"
+    actions = layer["shift_buttons"].get(str(profile["index"]), {})
+    binds, taken = [], {gshift}
+    # Buttons with an action claim their input first, in case two share one.
+    for b in sorted(profile["buttons"], key=lambda b: str(b["index"]) not in actions):
+        event = button_event(b["action"])
+        if event is None or event in taken:
+            continue
+        if str(b["index"]) in actions:
+            binds.append((event, f"shift run {b['index']} --profile {profile['index']}"))
+        elif b["action"]["type"] == "key" and b["action"]["key"].lower() in {f"key_{k}" for k in SOFT_KEYS}:
+            binds.append((event, f"macro run {b['action']['key'][4:].lower()}"))
+        else:
+            continue
+        taken.add(event)
+    return gshift, binds
+
+
+def shift_lua(gshift, binds):
+    # JSON strings are valid Lua strings for the ASCII these hold.
+    entries = ", ".join("{%s, %s}" % (json.dumps(key), json.dumps(args)) for key, args in binds)
+    return "ghub_shift({gshift = %s, binds = {%s}})" % (json.dumps(gshift) if gshift else "nil", entries)
+
+
+def hypr_eval(lua):
+    try:
+        subprocess.run(["hyprctl", "eval", lua], check=False, timeout=5,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+
+
+def sync_shift(layer, status, hypr):
+    profile = next((p for p in status["profiles"] if p["active"]), None)
+    if profile is not None:
+        hypr(shift_lua(*shift_binds(layer, profile)))
+
+
+def device_special(rb, special):
+    """Step the DPI stage or the profile on the mouse, the way the onboard specials do."""
+    snap = snapshot(rb)
+    p = pick_profile(snap, None)
+    if special.startswith("profile-"):
+        enabled = [q for q in snap["profiles"] if not q["Disabled"]]
+        i = enabled.index(p)
+        target = enabled[(i + (1 if special.endswith("up") else -1)) % len(enabled)]
+        check(rb.method(target["_path"], "Profile", "SetActive"), "profile switch")
+    else:
+        stages = [r for r in p["resolutions"] if not r["IsDisabled"]]
+        i = next((n for n, r in enumerate(stages) if r["IsActive"]), 0)
+        if special == "resolution-default":
+            target = next((r for r in stages if r["IsDefault"]), stages[0])
+        elif special == "resolution-up":
+            target = stages[min(i + 1, len(stages) - 1)]
+        elif special == "resolution-down":
+            target = stages[max(i - 1, 0)]
+        else:
+            target = stages[(i + (1 if special.endswith("up") else -1)) % len(stages)]
+        check(rb.method(target["_path"], "Resolution", "SetActive"), "dpi switch")
+    commit(rb, snap)
+
+
+def cmd_shift(args, layer, path, rb_factory, runner):
+    profile = args.profile
+    if args.op == "run":
+        if profile is None:
+            raise GctlError("shift run needs --profile")
+        spec = layer["shift_buttons"].get(str(profile), {}).get(str(args.button))
+        if spec is None:
+            return {"ok": True, "ran": None}
+        action = parse_shift(spec)
+        if action[0] == "pointer":
+            runner([action])
+        elif action[0] == "steps":
+            runner(wtype_plan(action[1]))
+        elif action[0] == "device":
+            device_special(rb_factory(), action[1])
+            # A new profile has its own buttons, so the binds need pushing again.
+            return {"ok": True, "ran": spec, "changed": action[1].startswith("profile-")}
+        return {"ok": True, "ran": spec}
+    if profile is None:
+        profile = pick_profile(snapshot(rb_factory()), None)["Index"]
+    table = layer["shift_buttons"].setdefault(str(profile), {})
+    if args.op == "set":
+        if not args.action:
+            raise GctlError("shift set needs an action")
+        parse_shift(args.action)
+        table[str(args.button)] = args.action
+    else:
+        table.pop(str(args.button), None)
+        if not table:
+            del layer["shift_buttons"][str(profile)]
     save_layer(path, layer)
     return layer_result(layer)
 
@@ -648,7 +860,7 @@ def app_focus(layer, window_class, rb_factory):
     return {"ok": True, "profile": profile, "changed": True}
 
 
-LAYER_COMMANDS = {"macro": cmd_macro, "gshift": cmd_gshift, "app": cmd_app}
+LAYER_COMMANDS = {"macro": cmd_macro, "gshift": cmd_gshift, "shift": cmd_shift, "app": cmd_app}
 
 
 class JsonArgParser(argparse.ArgumentParser):
@@ -694,12 +906,16 @@ def build_parser():
     ma.add_argument("op", choices=["set", "clear", "run"])
     ma.add_argument("key")
     ma.add_argument("steps", nargs="?")
-    ma.add_argument("--shift", action="store_true", help="the G-Shift layer")
-    ma.add_argument("--held", help="other software keys held down, comma-separated")
 
     gs = sub.add_parser("gshift")
-    gs.add_argument("op", choices=["set"])
-    gs.add_argument("key")
+    gs.add_argument("op", choices=["set", "sync"])
+    gs.add_argument("key", nargs="?")
+
+    sh = sub.add_parser("shift")
+    sh.add_argument("op", choices=["set", "clear", "run"])
+    sh.add_argument("button", type=int)
+    sh.add_argument("action", nargs="?")
+    sh.add_argument("--profile", type=int)
 
     apps = sub.add_parser("app")
     apps.add_argument("op", choices=["set", "clear", "fallback", "focus"])
@@ -711,7 +927,7 @@ def build_parser():
 COMMANDS = {"profile": cmd_profile, "dpi": cmd_dpi, "rate": cmd_rate, "button": cmd_button}
 
 
-def run(argv, rb_factory, battery_root=POWER_SUPPLY, config_path=CONFIG_PATH, runner=run_plan):
+def run(argv, rb_factory, battery_root=POWER_SUPPLY, config_path=CONFIG_PATH, runner=run_plan, hypr=hypr_eval):
     args = build_parser().parse_args(argv)
     if args.cmd == "battery":
         return {"ok": True, "battery": read_battery(battery_root)}
@@ -719,12 +935,20 @@ def run(argv, rb_factory, battery_root=POWER_SUPPLY, config_path=CONFIG_PATH, ru
         return layer_result(load_layer(config_path))
     if args.cmd in LAYER_COMMANDS:
         hyprland_called = args.op in ("run", "focus")
+        layer = load_layer(config_path)
         try:
-            return LAYER_COMMANDS[args.cmd](args, load_layer(config_path), config_path, rb_factory, runner)
+            result = LAYER_COMMANDS[args.cmd](args, layer, config_path, rb_factory, runner)
         except GctlError as e:
             if hyprland_called:
                 notify(str(e))
             raise
+        if args.cmd in ("gshift", "shift") and args.op != "run" or result.get("changed"):
+            # Best effort: the binds follow on the next status if ratbagd is away.
+            try:
+                sync_shift(layer, build_status(snapshot(rb_factory()), None), hypr)
+            except GctlError:
+                pass
+        return result
     rb = rb_factory()
     snap = snapshot(rb)
     if args.cmd == "debug-snapshot":
@@ -733,7 +957,9 @@ def run(argv, rb_factory, battery_root=POWER_SUPPLY, config_path=CONFIG_PATH, ru
         COMMANDS[args.cmd](rb, snap, args)
         snap = snapshot(rb)
     status = build_status(snap, read_battery(battery_root))
-    status["layer"] = layer_result(load_layer(config_path))["layer"]
+    layer = load_layer(config_path)
+    status["layer"] = layer_result(layer)["layer"]
+    sync_shift(layer, status, hypr)
     return status
 
 

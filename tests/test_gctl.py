@@ -283,6 +283,7 @@ class Layer(unittest.TestCase):
         self.dir = tempfile.TemporaryDirectory()
         self.config = str(pathlib.Path(self.dir.name, "ghub", "config.json"))
         self.ran = []
+        self.pushed = []
         self.rb = FakeRatbagd()
         self.ratbagd_used = False
 
@@ -295,7 +296,7 @@ class Layer(unittest.TestCase):
 
     def gctl(self, *argv):
         return gctl.run(list(argv), self.factory, battery_root=self.dir.name,
-                        config_path=self.config, runner=self.ran.append)
+                        config_path=self.config, runner=self.ran.append, hypr=self.pushed.append)
 
     def test_empty_layer(self):
         layer = self.gctl("layer")["layer"]
@@ -305,11 +306,11 @@ class Layer(unittest.TestCase):
 
     def test_macro_set_persists_and_clears(self):
         self.gctl("macro", "set", "F13", "ctrl+c")
-        self.gctl("macro", "set", "f13", "ctrl+v", "--shift")
+        self.gctl("macro", "set", "f14", "ctrl+v")
         saved = json.loads(pathlib.Path(self.config).read_text())
-        self.assertEqual((saved["keys"], saved["shift_keys"]), ({"f13": "ctrl+c"}, {"f13": "ctrl+v"}))
+        self.assertEqual(saved["keys"], {"f13": "ctrl+c", "f14": "ctrl+v"})
         layer = self.gctl("macro", "clear", "f13")["layer"]
-        self.assertEqual((layer["keys"], layer["shift_keys"]), ({}, {"f13": "ctrl+v"}))
+        self.assertEqual(layer["keys"], {"f14": "ctrl+v"})
 
     def test_bad_macro_isnt_saved(self):
         for argv in (["macro", "set", "f13", "hyper+x"], ["macro", "set", "f20", "ctrl+c"], ["macro", "set", "f13"]):
@@ -317,18 +318,17 @@ class Layer(unittest.TestCase):
                 self.gctl(*argv)
         self.assertFalse(pathlib.Path(self.config).exists())
 
-    def test_run_and_gshift(self):
+    def test_macro_run(self):
         self.gctl("macro", "set", "f13", "ctrl+c")
-        self.gctl("macro", "set", "f13", "ctrl+v", "--shift")
+        self.gctl("macro", "set", "f24", "ctrl+v")
         self.gctl("gshift", "set", "f24")
-        self.assertEqual(self.gctl("macro", "run", "f13")["shifted"], False)
-        self.assertEqual(self.gctl("macro", "run", "f13", "--held", "f24")["shifted"], True)
-        self.assertEqual(self.gctl("macro", "run", "f13", "--held", "f19")["shifted"], False)
-        self.assertEqual([plan[0][1][-3] for plan in self.ran], ["c", "v", "c"])
+        self.ratbagd_used = False
+        self.assertEqual(self.gctl("macro", "run", "f13")["ran"], "ctrl+c")
+        self.assertEqual([plan[0][1][-3] for plan in self.ran], ["c"])
         # The shift key itself does nothing; an unbound key does nothing.
         self.assertIsNone(self.gctl("macro", "run", "f24")["ran"])
         self.assertIsNone(self.gctl("macro", "run", "f14")["ran"])
-        self.assertEqual(len(self.ran), 3)
+        self.assertEqual(len(self.ran), 1)
         self.assertFalse(self.ratbagd_used)
 
     def test_gshift_validation(self):
@@ -364,6 +364,79 @@ class Layer(unittest.TestCase):
         self.gctl("app", "set", "steam", "3")
         with self.assertRaisesRegex(gctl.GctlError, "disabled"):
             self.gctl("app", "focus", "steam")
+
+    def soft_profile(self):
+        """Profile 1 (active) with Back on F13, DPI shift on F19 and Forward on F14."""
+        for index, key in ((3, "KEY_F13"), (4, "KEY_F19"), (5, "KEY_F14")):
+            self.rb.objects[self.rb.snap["profiles"][1]["buttons"][index]["_path"]]["Mapping"] = \
+                [gctl.ACTION_KEY, gctl.ecodes.ecodes[key]]
+
+    def test_shift_set_defaults_to_the_active_profile(self):
+        self.soft_profile()
+        self.gctl("gshift", "set", "f19")
+        self.gctl("shift", "set", "3", "button:3")
+        layer = self.gctl("shift", "set", "2", "special:wheel-left", "--profile", "0")["layer"]
+        self.assertEqual(layer["shift_buttons"], {"1": {"3": "button:3"}, "0": {"2": "special:wheel-left"}})
+        layer = self.gctl("shift", "clear", "2", "--profile", "0")["layer"]
+        self.assertEqual(layer["shift_buttons"], {"1": {"3": "button:3"}})
+
+    def test_shift_validation(self):
+        for argv in (["shift", "set", "6", "left arrow"], ["shift", "set", "3", "special:second-mode"],
+                     ["shift", "set", "3", "button:x"], ["shift", "set", "3", "hyper+x"], ["shift", "set", "3"],
+                     ["shift", "run", "3"], ["gshift", "set"]):
+            with self.assertRaises(gctl.GctlError, msg=argv):
+                self.gctl(*argv)
+        self.assertFalse(pathlib.Path(self.config).exists())
+
+    def test_binds_pushed_for_the_active_profile(self):
+        self.soft_profile()
+        self.gctl("macro", "set", "f14", "ctrl+v")
+        self.gctl("gshift", "set", "f19")
+        self.gctl("shift", "set", "3", "ctrl+c")
+        self.gctl("shift", "set", "1", "button:3")
+        self.gctl("shift", "set", "6", "none")
+        self.gctl("shift", "set", "8", "special:doubleclick")
+        self.gctl("shift", "set", "0", "return")
+        # Right click and Back have actions, Forward keeps its macro, wheel
+        # left is caught, and the profile-cycle button (8) stays on the mouse.
+        self.assertEqual(self.pushed[-1], 'ghub_shift({gshift = "code:197", binds = {'
+                         '{"mouse:272", "shift run 0 --profile 1"}, {"mouse:273", "shift run 1 --profile 1"}, '
+                         '{"code:191", "shift run 3 --profile 1"}, '
+                         '{"mouse_left", "shift run 6 --profile 1"}, {"code:192", "macro run f14"}}})')
+        self.pushed.clear()
+        self.gctl("status")
+        self.assertEqual(len(self.pushed), 1)
+        self.gctl("gshift", "set", "none")
+        self.assertEqual(self.pushed[-1], "ghub_shift({gshift = nil, binds = {}})")
+
+    def test_shift_run(self):
+        self.gctl("shift", "set", "3", "ctrl+c", "--profile", "1")
+        self.gctl("shift", "set", "4", "button:4", "--profile", "1")
+        self.gctl("shift", "set", "5", "special:wheel-right", "--profile", "1")
+        self.ratbagd_used = False
+        self.assertEqual(self.gctl("shift", "run", "3", "--profile", "1")["ran"], "ctrl+c")
+        self.gctl("shift", "run", "4", "--profile", "1")
+        self.gctl("shift", "run", "5", "--profile", "1")
+        self.assertIsNone(self.gctl("shift", "run", "7", "--profile", "1")["ran"])
+        self.assertIsNone(self.gctl("shift", "run", "3", "--profile", "0")["ran"])
+        e = gctl.ecodes
+        self.assertEqual(self.ran[1:], [
+            [("pointer", [[(e.EV_KEY, e.BTN_SIDE, 1)], [(e.EV_KEY, e.BTN_SIDE, 0)]])],
+            [("pointer", [[(e.EV_REL, e.REL_HWHEEL, 1), (e.EV_REL, e.REL_HWHEEL_HI_RES, 120)]])]])
+        self.assertFalse(self.ratbagd_used)
+
+    def test_shift_run_device_specials(self):
+        active = lambda items: next(i["Index"] for i in items if i["IsActive"])
+        p1 = self.rb.snap["profiles"][1]
+        start = active(p1["resolutions"])
+        self.gctl("shift", "set", "3", "special:resolution-cycle-up", "--profile", "1")
+        self.gctl("shift", "set", "4", "special:profile-cycle-up", "--profile", "1")
+        self.gctl("shift", "run", "3", "--profile", "1")
+        self.assertNotEqual(active(p1["resolutions"]), start)
+        self.pushed.clear()
+        self.assertTrue(self.gctl("shift", "run", "4", "--profile", "1")["changed"])
+        self.assertNotEqual(active(self.rb.snap["profiles"]), 1)
+        self.assertEqual(len(self.pushed), 1)
 
     def test_status_includes_layer(self):
         self.gctl("macro", "set", "f13", "ctrl+c")

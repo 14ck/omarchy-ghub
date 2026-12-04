@@ -5,7 +5,7 @@
 
 const source = Deno.readTextFileSync(new URL("../Model.js", import.meta.url))
 const Model = new Function(
-  source + "; return { parseResult, batteryLabel, barText, tooltip, activeProfile, profileByIndex, profileLabel, profileOptions, useProfileCommands, rateOptions, dpiOptions, stageRows, summary, MOUSE_ICON, buttonName, keyLabel, macroCombo, actionLabel, actionSpec, actionOptions, customSpec, buttonRows, CURRENT, CUSTOM, SOFT_KEYS, buttonsOnKey, keyCaption, softKeyRows, gshiftOptions, enabledProfileOptions, fallbackOptions, appRows, clientOptions, ADD_APP, isLow, lowBatteryCheck, lowBatteryMessage }"
+  source + "; return { parseResult, batteryLabel, barText, tooltip, activeProfile, profileByIndex, profileLabel, profileOptions, useProfileCommands, rateOptions, dpiOptions, stageRows, summary, MOUSE_ICON, buttonName, keyLabel, macroCombo, actionLabel, actionSpec, actionOptions, customSpec, buttonRows, CURRENT, CUSTOM, SOFT_KEYS, buttonsOnKey, keyCaption, softKeyRows, gshiftOptions, SAME, catchable, shiftOptions, shiftRows, shiftCommands, enabledProfileOptions, fallbackOptions, appRows, clientOptions, ADD_APP, isLow, lowBatteryCheck, lowBatteryMessage }"
 )()
 const status = JSON.parse(Deno.readTextFileSync(new URL("./fixtures/status.json", import.meta.url)))
 
@@ -104,16 +104,38 @@ const soft = JSON.parse(JSON.stringify(p1))
 soft.buttons[3].action = { type: "key", key: "KEY_F13" }
 soft.buttons[4].action = { type: "key", key: "KEY_F24" }
 soft.buttons[9].action = { type: "key", key: "KEY_F13" }
-const layer = { gshift: "f24", keys: { f13: "ctrl+c" }, shift_keys: { f13: "ctrl+v" }, apps: { steam: 0, code: 1 }, fallback_profile: null }
+const layer = { gshift: "f24", keys: { f13: "ctrl+c" }, shift_buttons: { "1": { "1": "button:3", "3": "ctrl+v" } }, apps: { steam: 0, code: 1 }, fallback_profile: null }
 
 check("buttons on a key", Model.buttonsOnKey(soft, "f13"), ["Back (G4)", "DPI up (G8)"])
 check("key caption", Model.keyCaption(soft, "f13"), "F13 · Back (G4), DPI up (G8)")
 check("caption for an unused key", Model.keyCaption(soft, "f14"), "F14 · not on a button")
 check("soft rows skip the G-Shift key and unused keys", Model.softKeyRows(soft, layer),
-  [{ key: "f13", caption: "F13 · Back (G4), DPI up (G8)", normal: "ctrl+c", shifted: "ctrl+v" }])
+  [{ key: "f13", caption: "F13 · Back (G4), DPI up (G8)", normal: "ctrl+c" }])
 check("no layer, no rows", Model.softKeyRows(soft, null), [])
 check("gshift options", Model.gshiftOptions(soft, layer).map(o => o.value), ["none", "f13", "f24"])
 check("gshift keeps a key no button sends", Model.gshiftOptions(p1, layer).map(o => o.value), ["none", "f24"])
+
+// ---------- G-Shift ----------
+check("catchable", [{ type: "button", button: 1 }, { type: "button", button: 4 }, { type: "key", key: "KEY_A" },
+  { type: "special", special: "wheel-left" }, { type: "special", special: "resolution-up" }, { type: "none" }].map(Model.catchable),
+  [true, true, true, true, false, false])
+const shiftRows = Model.shiftRows(soft, layer)
+check("shift rows include left click", shiftRows.map(r => r.index), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
+check("shift specs", shiftRows.map(r => r.spec), ["same", "button:3", "same", "ctrl+v", "same", "same", "same", "same", "same", "same", "same"])
+check("shift notes", shiftRows.filter(r => r.note).map(r => [r.index, r.note]),
+  [[4, "Holds G-Shift"], [8, "Profile cycle up · stays on the mouse"], [10, "G Hub macro (unreadable) · stays on the mouse"]])
+check("disabled button gets a spare key", shiftRows.filter(r => r.setup).map(r => [r.index, r.setup]), [[5, "key:f14"]])
+check("no G-Shift key, no rows", Model.shiftRows(soft, { keys: {} }), [])
+check("custom steps listed", shiftRows[3].options.slice(0, 2).map(o => o.label), ["Same as normal", "Keys: ctrl+v"])
+check("preset not listed twice", shiftRows[1].options.filter(o => o.value === "button:3").length, 1)
+check("key presets aren't listed twice", Model.shiftOptions("left").filter(o => o.value === "left").map(o => o.label), ["Key: Left arrow"])
+check("options end with custom", Model.shiftOptions("same").slice(-2).map(o => o.value), ["none", Model.CUSTOM])
+check("shift commands set", Model.shiftCommands(soft, shiftRows[2], "special:wheel-up"),
+  [["shift", "set", "2", "special:wheel-up", "--profile", "1"]])
+check("shift commands move a disabled button first", Model.shiftCommands(soft, shiftRows[5], "ctrl+c"),
+  [["button", "set", "5", "key:f14", "--profile", "1"], ["shift", "set", "5", "ctrl+c", "--profile", "1"]])
+check("shift commands clear", Model.shiftCommands(soft, shiftRows[1], Model.SAME), [["shift", "clear", "1", "--profile", "1"]])
+
 check("fallback options", Model.fallbackOptions(status).map(o => o.label), ["Off", "1", "2"])
 check("app rows sorted", Model.appRows(layer), [{ cls: "code", profile: "1" }, { cls: "steam", profile: "0" }])
 

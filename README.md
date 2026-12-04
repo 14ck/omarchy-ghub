@@ -90,7 +90,7 @@ the kernel updates it.
 
 Click the icon, or use `omarchy-shell ghub toggle`. To open a given tab,
 for example from a keybind, run
-`omarchy-shell ghub tab dpi|buttons|macros|apps|profiles`.
+`omarchy-shell ghub tab dpi|buttons|gshift|macros|apps|profiles`.
 
 ## Buttons
 
@@ -123,11 +123,28 @@ one line and typed with `wtype`:
 F20–F22 are left out because XKB maps them to mic mute and the touchpad
 toggles, which Omarchy binds.
 
-**G-Shift.** Pick one of those keys as the G-Shift key. While its button
-is held, the other keys run their "With G-Shift held" macro instead. The
-mouse also has its own hardware G-Shift (`second-mode`), which G Hub put
-on the sniper button. libratbag can't edit that shifted layer, which is
-why this one exists.
+**G-Shift.** The G-Shift tab lists the buttons again, for what they do
+while G-Shift is held. Put the button you want to hold on a software key
+(the sniper button is the usual pick), choose that key at the top of the
+tab, then give any other button a G-Shift action. The choices are the
+same as on the Buttons tab: a mouse button, double click, scrolling, DPI
+and profile steps, common keys like the arrows and Enter, any other key,
+combo or macro (written like the Macros tab's steps), or disabled. Buttons left on "Same as normal" work as usual, and
+G-Shift actions are kept per profile.
+
+G-Shift happens on the computer, so it can only catch buttons the computer
+sees: mouse buttons, keys, and wheel tilt. That includes left click, which
+is only caught while G-Shift is held. DPI,
+profile and G Hub macro buttons act inside the mouse, so the tab says so
+instead of offering a dropdown. A disabled button is moved to a free
+software key the first time it gets a G-Shift action, so it can be caught
+and still does nothing normally. Clicks and scrolls are sent through a
+short-lived uinput device, `ghub-virtual`, so `/dev/uinput` has to be
+writable, which logind arranges for the seat's user.
+
+The mouse also has its own hardware G-Shift (`second-mode`), which G Hub
+put on the sniper button. libratbag can't edit that shifted layer, which
+is why this one exists.
 
 **Per-app profiles.** On the Apps tab, add a rule from the list of open
 apps and pick an onboard profile. Focusing that app switches the mouse to
@@ -137,11 +154,20 @@ actually differs. Without any rules or a fallback, ratbagd isn't touched.
 
 **How it fits together.** `hypr/ghub.lua` binds the nine keys by key code
 (XKB gives most of them other names, like XF86Tools). On a press it runs
-`gctl macro run <key> --held <other keys>`. It also hooks `window.active`
-to run `gctl app focus <class>`. Everything else is in
+`gctl macro run <key>`, except the G-Shift key, which enters the
+G-Shift submap until it's released. That submap holds a bind for each
+button with a G-Shift action in the active profile, running
+`gctl shift run <button>`. Each distinct set of binds gets its own submap
+(`ghub-shift-1`, `ghub-shift-2`, ...), because Hyprland's Lua API can't
+remove a bind from one submap without removing it from all of them. gctl works those binds out from ratbagd and
+pushes them with `hyprctl eval` whenever the G-Shift config, a button or
+the profile changes, and again on each G-Shift press in case the profile
+was changed on the mouse. The module also hooks `window.active` to run
+`gctl app focus <class>`. Everything else is in
 `~/.config/omarchy/ghub/config.json`, which the panel and `gctl macro`,
-`gctl gshift` and `gctl app` edit. Errors from button presses and focus
-changes show up as notifications, since nothing reads their output.
+`gctl gshift`, `gctl shift` and `gctl app` edit. Errors from button
+presses and focus changes show up as notifications, since nothing reads
+their output.
 
 ## Developing
 

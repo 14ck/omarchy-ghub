@@ -295,8 +295,7 @@ function softKeyRows(profile, layer) {
     return {
       key: k,
       caption: keyCaption(profile, k),
-      normal: (layer.keys || {})[k] || "",
-      shifted: (layer.shift_keys || {})[k] || ""
+      normal: (layer.keys || {})[k] || ""
     }
   })
 }
@@ -308,6 +307,103 @@ function gshiftOptions(profile, layer) {
       opts.push({ value: k, label: keyCaption(profile, k) })
   })
   return opts
+}
+
+// ---------------------------------------------------------------- G-Shift
+
+// "Same as normal" in the G-Shift dropdowns, i.e. no G-Shift action.
+var SAME = "same"
+
+// What gctl can do with G-Shift held; matches SHIFT_SPECIALS in bin/gctl.
+var SHIFT_SPECIALS = ["doubleclick", "wheel-left", "wheel-right", "wheel-up", "wheel-down",
+                      "resolution-up", "resolution-down", "resolution-cycle-up", "resolution-cycle-down",
+                      "resolution-default", "profile-cycle-up", "profile-cycle-down"]
+
+// Whether Hyprland sees the button press, which G-Shift needs to catch it.
+// Matches button_event in bin/gctl.
+function catchable(action) {
+  if (!action) return false
+  switch (action.type) {
+  case "button": return true
+  case "key": return true
+  case "special": return ["wheel-left", "wheel-right", "wheel-up", "wheel-down"].indexOf(action.special) !== -1
+  }
+  return false
+}
+
+// A software key no button sends and with no macro, for a disabled button to
+// send so G-Shift can catch it while it still does nothing normally.
+function spareSoftKey(profile, layer) {
+  var keys = layer.keys || {}
+  for (var i = 0; i < SOFT_KEYS.length; i++) {
+    var k = SOFT_KEYS[i]
+    if (k !== layer.gshift && !keys[k] && buttonsOnKey(profile, k).length === 0) return k
+  }
+  return ""
+}
+
+function shiftLabel(spec) {
+  var kind = String(spec).split(":")[0]
+  if (spec === "none") return "Disabled"
+  if (kind === "button") return actionLabel({ type: "button", button: Number(String(spec).slice(7)) })
+  if (kind === "special") return SPECIAL_LABELS[String(spec).slice(8)] || spec
+  return "Keys: " + spec
+}
+
+// Keys common enough to pick from the list; anything else is "Other…".
+var SHIFT_KEYS = [
+  { value: "left", label: "Key: Left arrow" }, { value: "right", label: "Key: Right arrow" },
+  { value: "up", label: "Key: Up arrow" }, { value: "down", label: "Key: Down arrow" },
+  { value: "return", label: "Key: Enter" }, { value: "escape", label: "Key: Escape" },
+  { value: "tab", label: "Key: Tab" }, { value: "backspace", label: "Key: Backspace" },
+  { value: "delete", label: "Key: Delete" }
+]
+
+function shiftOptions(spec) {
+  var opts = [{ value: SAME, label: "Same as normal" }]
+  for (var b = 1; b < MOUSE_BUTTON_LABELS.length; b++)
+    opts.push({ value: "button:" + b, label: MOUSE_BUTTON_LABELS[b] })
+  SHIFT_SPECIALS.forEach(function(s) { opts.push({ value: "special:" + s, label: SPECIAL_LABELS[s] }) })
+  opts = opts.concat(SHIFT_KEYS)
+  opts.push({ value: "none", label: "Disabled" })
+  if (spec !== SAME && !opts.some(function(o) { return o.value === spec }))
+    opts.splice(1, 0, { value: spec, label: shiftLabel(spec) })
+  opts.push({ value: CUSTOM, label: "Other key, combo or macro…" })
+  return opts
+}
+
+// One row per button: its G-Shift action, or a note when the button can't
+// have one. Left click is included; it's only caught while G-Shift is held. A disabled button gets `setup`, the key it's moved to
+// before its first G-Shift action.
+function shiftRows(profile, layer) {
+  if (!profile || !Array.isArray(profile.buttons) || !layer || !layer.gshift) return []
+  var actions = (layer.shift_buttons || {})[String(profile.index)] || {}
+  var gshiftKey = "KEY_" + layer.gshift.toUpperCase()
+  var spare = spareSoftKey(profile, layer)
+  return profile.buttons.map(function(b) {
+    var spec = actions[String(b.index)] !== undefined ? actions[String(b.index)] : SAME
+    var row = { index: b.index, name: buttonName(b.index), spec: spec, setup: "", note: "", options: [] }
+    if (b.action.type === "key" && b.action.key === gshiftKey)
+      row.note = "Holds G-Shift"
+    else if (b.action.type === "none" && spare)
+      row.setup = "key:" + spare
+    else if (b.action.type === "none")
+      row.note = "Disabled, and every software key is taken"
+    else if (!catchable(b.action))
+      row.note = actionLabel(b.action) + " · stays on the mouse"
+    if (!row.note) row.options = shiftOptions(spec)
+    return row
+  })
+}
+
+// gctl commands for picking `value` in a G-Shift row.
+function shiftCommands(profile, row, value) {
+  var p = ["--profile", String(profile.index)]
+  if (value === SAME) return [["shift", "clear", String(row.index)].concat(p)]
+  var cmds = []
+  if (row.setup) cmds.push(["button", "set", String(row.index), row.setup].concat(p))
+  cmds.push(["shift", "set", String(row.index), value].concat(p))
+  return cmds
 }
 
 function enabledProfileOptions(status) {
