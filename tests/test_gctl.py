@@ -438,6 +438,16 @@ class Layer(unittest.TestCase):
         self.assertNotEqual(active(self.rb.snap["profiles"]), 1)
         self.assertEqual(len(self.pushed), 1)
 
+    def test_profile_resync_reapplies_the_active_profile(self):
+        self.gctl("gshift", "set", "f19")
+        self.pushed.clear()
+        self.assertEqual(self.gctl("profile", "resync")["active_profile"], 1)
+        self.assertEqual([w[1:] for w in self.rb.writes[-2:]],
+                         [(self.rb.snap["profiles"][1]["_path"], "SetActive"), (self.rb.snap["device"]["_path"], "Commit")])
+        self.assertEqual(len(self.pushed), 1)
+        with self.assertRaisesRegex(gctl.GctlError, "needs a profile number"):
+            self.gctl("profile", "use")
+
     def test_status_includes_layer(self):
         self.gctl("macro", "set", "f13", "ctrl+c")
         status = self.gctl("status")

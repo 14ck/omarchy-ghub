@@ -58,6 +58,12 @@ DeviceIndex=1
 then `sudo systemctl restart ratbagd`. A libratbag upgrade overwrites this
 file without a `.pacnew`, so check `bin/gctl status` after upgrades.
 
+After a cold boot the mouse can wake up on a different onboard profile
+than the one ratbagd reports, which leaves every button on the wrong
+mapping. `hypr/ghub.lua` runs `gctl profile resync` when Hyprland starts
+to put it back. If ratbagd started before the mouse was awake and
+`bin/gctl status` says there's no device, restart ratbagd.
+
 ## gctl
 
 `bin/gctl` is the CLI behind the panel, and it works on its own. Every

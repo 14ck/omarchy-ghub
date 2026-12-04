@@ -87,8 +87,10 @@ for name, code in pairs(keys) do
   end, { release = true, submap_universal = true })
 end
 
--- A reload drops the pushed binds, so ask for them again.
-hl.on("hyprland.start", function() run("gshift sync") end)
+-- At login, put the mouse back on the profile ratbagd reports: after a cold
+-- boot it can wake up on another one. That also pushes the G-Shift binds. A
+-- reload only drops the pushed binds, so it just asks for them again.
+hl.on("hyprland.start", function() run("profile resync") end)
 hl.on("config.reloaded", function() run("gshift sync") end)
 
 -- Per-app profiles. Focus changes are debounced so alt-tabbing through

@@ -10,6 +10,7 @@ fresh status, so the UI can refresh from a single call.
   gctl battery                   sysfs only, no ratbagd; cheap enough to poll
   gctl profile use|enable|disable <n>
   gctl profile rename <n> <name>
+  gctl profile resync            re-apply the active profile (run at login)
   gctl dpi set <stage> <dpi> [--profile N]
   gctl dpi use|default <stage> [--profile N]
   gctl rate set <hz> [--profile N]
@@ -394,8 +395,14 @@ def commit(rb, snap):
 # ---------------------------------------------------------------- commands
 
 def cmd_profile(rb, snap, args):
+    if args.op != "resync" and args.index is None:
+        raise GctlError(f"profile {args.op} needs a profile number")
     p = pick_profile(snap, args.index)
-    if args.op == "use":
+    if args.op == "resync":
+        # The mouse can wake up on another onboard profile than the one
+        # ratbagd reports, which leaves every button on the wrong mapping.
+        check(rb.method(p["_path"], "Profile", "SetActive"), "profile resync")
+    elif args.op == "use":
         if p["Disabled"]:
             raise GctlError(f"profile {args.index} is disabled; enable it first")
         check(rb.method(p["_path"], "Profile", "SetActive"), "profile use")
@@ -878,8 +885,8 @@ def build_parser():
     sub.add_parser("debug-snapshot")
 
     pr = sub.add_parser("profile")
-    pr.add_argument("op", choices=["use", "enable", "disable", "rename"])
-    pr.add_argument("index", type=int)
+    pr.add_argument("op", choices=["use", "enable", "disable", "rename", "resync"])
+    pr.add_argument("index", type=int, nargs="?")
     pr.add_argument("name", nargs="?")
 
     dp = sub.add_parser("dpi")
