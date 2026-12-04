@@ -25,7 +25,8 @@ Software layer (no ratbagd needed except for app switching), stored in
   gctl macro run <key>           called by Hyprland on a button press
   gctl gshift set <key|none>     the key that holds G-Shift while down
   gctl gshift sync               push the active profile's G-Shift binds to Hyprland
-  gctl shift set <n> <action> [--profile N]   what button n does with G-Shift held
+  gctl shift set <n> <action> [--profile N]   what button n does with G-Shift held;
+                                 n can also be wheel-up or wheel-down
   gctl shift clear <n> [--profile N]
   gctl shift run <n> --profile N               called by Hyprland
   gctl app set <class> <profile> / app clear <class>
@@ -98,6 +99,8 @@ WHEEL_EVENTS = {
 DEVICE_SPECIALS = ["resolution-up", "resolution-down", "resolution-cycle-up",
                    "resolution-cycle-down", "resolution-default", "profile-cycle-up", "profile-cycle-down"]
 SHIFT_SPECIALS = ["doubleclick", *WHEEL_EVENTS, *DEVICE_SPECIALS]
+# The scroll wheel isn't a ratbagd button, but it can have G-Shift actions too.
+SHIFT_WHEEL = ["wheel-up", "wheel-down"]
 
 ACTION_NONE, ACTION_BUTTON, ACTION_SPECIAL, ACTION_KEY, ACTION_MACRO = range(5)
 ACTION_NAMES = ["none", "button", "special", "key", "macro"]
@@ -735,6 +738,10 @@ def shift_binds(layer, profile):
     gshift = f"code:{key_code(layer['gshift']) + 8}"
     actions = layer["shift_buttons"].get(str(profile["index"]), {})
     binds, taken = [], {gshift}
+    for wheel in SHIFT_WHEEL:
+        if wheel in actions:
+            binds.append((WHEEL_BINDS[wheel], f"shift run {wheel} --profile {profile['index']}"))
+            taken.add(WHEEL_BINDS[wheel])
     # Buttons with an action claim their input first, in case two share one.
     for b in sorted(profile["buttons"], key=lambda b: str(b["index"]) not in actions):
         event = button_event(b["action"])
@@ -794,12 +801,22 @@ def device_special(rb, special):
     commit(rb, snap)
 
 
+def shift_target(value):
+    """A button number, or wheel-up/wheel-down for the scroll wheel."""
+    if value in SHIFT_WHEEL:
+        return value
+    if not value.isdigit():
+        raise GctlError(f"bad button '{value}' (a number, {' or '.join(SHIFT_WHEEL)})")
+    return str(int(value))
+
+
 def cmd_shift(args, layer, path, rb_factory, runner):
     profile = args.profile
+    target = shift_target(args.button)
     if args.op == "run":
         if profile is None:
             raise GctlError("shift run needs --profile")
-        spec = layer["shift_buttons"].get(str(profile), {}).get(str(args.button))
+        spec = layer["shift_buttons"].get(str(profile), {}).get(target)
         if spec is None:
             return {"ok": True, "ran": None}
         action = parse_shift(spec)
@@ -819,9 +836,9 @@ def cmd_shift(args, layer, path, rb_factory, runner):
         if not args.action:
             raise GctlError("shift set needs an action")
         parse_shift(args.action)
-        table[str(args.button)] = args.action
+        table[target] = args.action
     else:
-        table.pop(str(args.button), None)
+        table.pop(target, None)
         if not table:
             del layer["shift_buttons"][str(profile)]
     save_layer(path, layer)
@@ -920,7 +937,7 @@ def build_parser():
 
     sh = sub.add_parser("shift")
     sh.add_argument("op", choices=["set", "clear", "run"])
-    sh.add_argument("button", type=int)
+    sh.add_argument("button")
     sh.add_argument("action", nargs="?")
     sh.add_argument("--profile", type=int)
 

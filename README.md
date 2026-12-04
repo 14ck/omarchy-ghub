@@ -135,8 +135,13 @@ while G-Shift is held. Put the button you want to hold on a software key
 tab, then give any other button a G-Shift action. The choices are the
 same as on the Buttons tab: a mouse button, double click, scrolling, DPI
 and profile steps, common keys like the arrows and Enter, any other key,
-combo or macro (written like the Macros tab's steps), or disabled. Buttons left on "Same as normal" work as usual, and
-G-Shift actions are kept per profile.
+combo or macro (written like the Macros tab's steps), or disabled. The scroll wheel has two rows of its own at the
+bottom, Scroll up and Scroll down, which run their action once per notch.
+While G-Shift is held the mouse doesn't scroll windows at all, in any
+direction, whether or not a direction has an action (`ghub.lua` sets
+`input:scroll_factor` to 0 until release; the touchpad isn't affected).
+Buttons left on "Same as normal" work as usual, and G-Shift actions are
+kept per profile.
 
 G-Shift happens on the computer, so it can only catch buttons the computer
 sees: mouse buttons, keys, and wheel tilt. That includes left click, which

@@ -104,7 +104,7 @@ const soft = JSON.parse(JSON.stringify(p1))
 soft.buttons[3].action = { type: "key", key: "KEY_F13" }
 soft.buttons[4].action = { type: "key", key: "KEY_F24" }
 soft.buttons[9].action = { type: "key", key: "KEY_F13" }
-const layer = { gshift: "f24", keys: { f13: "ctrl+c" }, shift_buttons: { "1": { "1": "button:3", "3": "ctrl+v" } }, apps: { steam: 0, code: 1 }, fallback_profile: null }
+const layer = { gshift: "f24", keys: { f13: "ctrl+c" }, shift_buttons: { "1": { "1": "button:3", "3": "ctrl+v", "wheel-up": "volumeup" } }, apps: { steam: 0, code: 1 }, fallback_profile: null }
 
 check("buttons on a key", Model.buttonsOnKey(soft, "f13"), ["Back (G4)", "DPI up (G8)"])
 check("key caption", Model.keyCaption(soft, "f13"), "F13 · Back (G4), DPI up (G8)")
@@ -120,8 +120,10 @@ check("catchable", [{ type: "button", button: 1 }, { type: "button", button: 4 }
   { type: "special", special: "wheel-left" }, { type: "special", special: "resolution-up" }, { type: "none" }].map(Model.catchable),
   [true, true, true, true, false, false])
 const shiftRows = Model.shiftRows(soft, layer)
-check("shift rows include left click", shiftRows.map(r => r.index), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
-check("shift specs", shiftRows.map(r => r.spec), ["same", "button:3", "same", "ctrl+v", "same", "same", "same", "same", "same", "same", "same"])
+check("shift rows include left click and the wheel", shiftRows.map(r => r.index), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, "wheel-up", "wheel-down"])
+check("shift specs", shiftRows.map(r => r.spec), ["same", "button:3", "same", "ctrl+v", "same", "same", "same", "same", "same", "same", "same", "volumeup", "same"])
+check("wheel rows", shiftRows.slice(-2).map(r => [r.name, r.note, r.setup]), [["Scroll up", "", ""], ["Scroll down", "", ""]])
+check("wheel commands", Model.shiftCommands(soft, shiftRows[12], "volumedown"), [["shift", "set", "wheel-down", "volumedown", "--profile", "1"]])
 check("shift notes", shiftRows.filter(r => r.note).map(r => [r.index, r.note]),
   [[4, "Holds G-Shift"], [8, "Profile cycle up · stays on the mouse"], [10, "G Hub macro (unreadable) · stays on the mouse"]])
 check("disabled button gets a spare key", shiftRows.filter(r => r.setup).map(r => [r.index, r.setup]), [[5, "key:f14"]])

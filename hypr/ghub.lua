@@ -39,7 +39,27 @@ local SUBMAP = "ghub-shift"
 -- gctl's clicks come from this uinput device; skipping it stops a shifted
 -- click from setting off another button's shifted action.
 local not_virtual = { inclusive = false, list = { "ghub-virtual" } }
-local shift = { gshift = nil, submap = nil, made = {}, count = 0 }
+local shift = { gshift = nil, submap = nil, made = {}, count = 0, scroll = nil }
+
+-- The wheel doesn't scroll while G-Shift is held. Binding it isn't enough:
+-- after a scroll bind fires, Hyprland passes the rest of the notch's
+-- hi-res events (binds.scroll_event_delay) to the window, and unbound
+-- directions always go through. So the mouse scroll factor drops to 0 for
+-- the duration; Hyprland matches scroll binds before scaling, so they still
+-- fire. The touchpad has its own factor.
+local function enter_shift(submap)
+  if shift.scroll == nil then shift.scroll = hl.get_config("input.scroll_factor") end
+  hl.config({ input = { scroll_factor = 0 } })
+  hl.dispatch(hl.dsp.submap(submap))
+end
+
+local function leave_shift()
+  hl.dispatch(hl.dsp.submap("reset"))
+  if shift.scroll ~= nil then
+    hl.config({ input = { scroll_factor = shift.scroll } })
+    shift.scroll = nil
+  end
+end
 
 function ghub_shift(state)
   local name = nil
@@ -63,14 +83,14 @@ function ghub_shift(state)
   -- Held right now (the push on each G-Shift press lands here): move to the new set.
   local current = hl.get_current_submap()
   if current:sub(1, #SUBMAP) == SUBMAP and current ~= name then
-    hl.dispatch(hl.dsp.submap(name or "reset"))
+    if name then hl.dispatch(hl.dsp.submap(name)) else leave_shift() end
   end
 end
 
 for name, code in pairs(keys) do
   o.bind("code:" .. code, "G502 " .. name:upper(), function()
     if shift.gshift == "code:" .. code then
-      hl.dispatch(hl.dsp.submap(shift.submap))
+      enter_shift(shift.submap)
       -- Catches a profile changed on the mouse itself since the last push.
       run("gshift sync")
       return
@@ -82,7 +102,7 @@ for name, code in pairs(keys) do
   -- G-Shift submaps and is universal to catch the release from inside them.
   hl.bind("code:" .. code, function()
     if shift.gshift == "code:" .. code and hl.get_current_submap():sub(1, #SUBMAP) == SUBMAP then
-      hl.dispatch(hl.dsp.submap("reset"))
+      leave_shift()
     end
   end, { release = true, submap_universal = true })
 end

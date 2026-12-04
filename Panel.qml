@@ -34,8 +34,8 @@ Panel {
   property string tab: "dpi"
   // Button index whose free-form key/combo entry is open, or -1.
   property int customButton: -1
-  // The same for the G-Shift tab.
-  property int customShift: -1
+  // The same for the G-Shift tab: a button index, "wheel-up"/"wheel-down", or null.
+  property var customShift: null
   // gctl commands waiting their turn; each one commits to the mouse, so they
   // run strictly one after another.
   property var queue: []
@@ -111,7 +111,7 @@ Panel {
     if (opened) refresh()
     else {
       customButton = -1
-      customShift = -1
+      customShift = null
     }
   }
 
@@ -559,7 +559,7 @@ Panel {
                       root.customShift = shiftRow.modelData.index
                       return
                     }
-                    root.customShift = -1
+                    root.customShift = null
                     if (v !== shiftRow.modelData.spec)
                       root.runAll(Model.shiftCommands(root.profile, shiftRow.modelData, v))
                   }
@@ -591,7 +591,7 @@ Panel {
                 onVisibleChanged: if (visible) { text = ""; forceActiveFocus() }
                 onAccepted: {
                   var steps = text.trim()
-                  root.customShift = -1
+                  root.customShift = null
                   if (steps) root.runAll(Model.shiftCommands(root.profile, shiftRow.modelData, steps))
                   keyCatcher.forceActiveFocus()
                 }

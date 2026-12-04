@@ -350,6 +350,9 @@ function shiftLabel(spec) {
   return "Keys: " + spec
 }
 
+// The wheel isn't a ratbagd button; gctl takes these in place of a number.
+var SHIFT_WHEEL = [{ value: "wheel-up", label: "Scroll up" }, { value: "wheel-down", label: "Scroll down" }]
+
 // Keys common enough to pick from the list; anything else is "Other…".
 var SHIFT_KEYS = [
   { value: "left", label: "Key: Left arrow" }, { value: "right", label: "Key: Right arrow" },
@@ -372,8 +375,9 @@ function shiftOptions(spec) {
   return opts
 }
 
-// One row per button: its G-Shift action, or a note when the button can't
-// have one. Left click is included; it's only caught while G-Shift is held. A disabled button gets `setup`, the key it's moved to
+// One row per button, then the scroll wheel's two directions: the G-Shift
+// action, or a note when the button can't have one. Left click is included;
+// it's only caught while G-Shift is held. A disabled button gets `setup`, the key it's moved to
 // before its first G-Shift action.
 function shiftRows(profile, layer) {
   if (!profile || !Array.isArray(profile.buttons) || !layer || !layer.gshift) return []
@@ -393,7 +397,10 @@ function shiftRows(profile, layer) {
       row.note = actionLabel(b.action) + " · stays on the mouse"
     if (!row.note) row.options = shiftOptions(spec)
     return row
-  })
+  }).concat(SHIFT_WHEEL.map(function(w) {
+    var spec = actions[w.value] !== undefined ? actions[w.value] : SAME
+    return { index: w.value, name: w.label, spec: spec, setup: "", note: "", options: shiftOptions(spec) }
+  }))
 }
 
 // gctl commands for picking `value` in a G-Shift row.

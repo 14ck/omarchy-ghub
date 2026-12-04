@@ -380,6 +380,24 @@ class Layer(unittest.TestCase):
         layer = self.gctl("shift", "clear", "2", "--profile", "0")["layer"]
         self.assertEqual(layer["shift_buttons"], {"1": {"3": "button:3"}})
 
+    def test_wheel_shift_actions(self):
+        self.soft_profile()
+        self.gctl("gshift", "set", "f19")
+        self.gctl("shift", "set", "wheel-up", "volumeup")
+        self.gctl("shift", "set", "wheel-down", "special:wheel-right", "--profile", "1")
+        self.gctl("shift", "set", "6", "left")
+        self.assertEqual(self.pushed[-1], 'ghub_shift({gshift = "code:197", binds = {'
+                         '{"mouse_up", "shift run wheel-up --profile 1"}, {"mouse_down", "shift run wheel-down --profile 1"}, '
+                         '{"mouse_left", "shift run 6 --profile 1"}, {"code:191", "macro run f13"}, {"code:192", "macro run f14"}}})')
+        self.ratbagd_used = False
+        self.assertEqual(self.gctl("shift", "run", "wheel-up", "--profile", "1")["ran"], "volumeup")
+        self.assertFalse(self.ratbagd_used)
+        self.assertEqual(self.gctl("shift", "clear", "wheel-up", "--profile", "1")["layer"]["shift_buttons"]["1"],
+                         {"wheel-down": "special:wheel-right", "6": "left"})
+        for argv in (["shift", "set", "wheel-left", "volumeup"], ["shift", "set", "x", "volumeup"]):
+            with self.assertRaisesRegex(gctl.GctlError, "bad button", msg=argv):
+                self.gctl(*argv)
+
     def test_shift_validation(self):
         for argv in (["shift", "set", "6", "left arrow"], ["shift", "set", "3", "special:second-mode"],
                      ["shift", "set", "3", "button:x"], ["shift", "set", "3", "hyper+x"], ["shift", "set", "3"],
