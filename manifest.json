@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "io.github.simplj.ghub",
-  "name": "G502 X",
+  "name": "GHub",
   "version": "0.1.0",
   "author": "14ck",
   "license": "MIT",
@@ -13,7 +13,7 @@
     "barWidget": "Panel.qml"
   },
   "barWidget": {
-    "displayName": "G502 X",
+    "displayName": "GHub",
     "description": "Mouse battery in the bar; DPI and profiles in the popup.",
     "category": "Hardware",
     "allowMultiple": false,

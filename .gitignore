@@ -1,1 +1,4 @@
 __pycache__/
+
+# Local publishing notes and scripts, not part of the plugin
+publish/

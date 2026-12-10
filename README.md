@@ -10,18 +10,35 @@ On top of that there is a software layer for things the mouse can't store:
 macros that type text or run commands, a held G-Shift layer, and switching
 the onboard profile per app.
 
+![The bar widget and its popup tabs](preview.png)
+
+GHub for Omarchy is a community plugin. It isn't made by or affiliated
+with Logitech, and it doesn't use or replace Logitech G HUB.
+
+## Requirements
+
+- Omarchy with the Quickshell bar and Hyprland's Lua config
+- A Logitech G502 X Lightspeed through its receiver (`046d:c547`)
+- `libratbag` (for `ratbagd`), patched as described below
+- `python-gobject` and `python-evdev`, which `bin/gctl` uses for ratbagd and
+  the virtual mouse
+- `wtype` for software macros, which Omarchy ships
+- `udevadm` (part of systemd) to notice the mouse connecting
+
 ## Install
 
 ```
-sudo pacman -S libratbag
+sudo pacman -S --needed libratbag python-gobject python-evdev wtype
 sudo systemctl enable --now ratbagd
-git clone https://github.com/14ck/omarchy-ghub ~/.config/omarchy/plugins/io.github.simplj.ghub
+omarchy plugin add https://github.com/14ck/omarchy-ghub --enable
 ```
 
-The folder has to be named after the plugin id, `io.github.simplj.ghub`.
-
-Then add `{ "id": "io.github.simplj.ghub" }` to a section of `bar.layout`
-in `~/.config/omarchy/shell.json`. The shell picks it up without a restart.
+`omarchy plugin add` clones the plugin to
+`~/.config/omarchy/plugins/io.github.simplj.ghub` and asks where in the bar
+to put it. To place it by hand instead, add `{ "id": "io.github.simplj.ghub" }`
+to a section of `bar.layout` in `~/.config/omarchy/shell.json`. The shell
+picks it up without a restart. Update it later with
+`omarchy plugin update io.github.simplj.ghub`.
 
 For the software layer, load the Hyprland module at the end of
 `~/.config/hypr/bindings.lua` (Hyprland 0.56 Lua config). The software
@@ -63,6 +80,32 @@ mapping. `hypr/ghub.lua` runs `gctl profile resync` when Hyprland starts
 to put it back, onto the [default profile](#default-profile) if you
 set one. If ratbagd started before the mouse was awake and
 `bin/gctl status` says there's no device, restart ratbagd.
+
+## Remove
+
+```
+omarchy plugin remove io.github.simplj.ghub
+```
+
+Then undo the rest by hand:
+
+- Delete the `ghub.lua` block from `~/.config/hypr/bindings.lua`.
+- Delete `~/.config/omarchy/ghub/`, which holds macros, G-Shift actions,
+  app rules and the default profile.
+- To put the libratbag device file back, reinstall libratbag
+  (`sudo pacman -S libratbag`). You can also uninstall it, and stop
+  ratbagd, if nothing else uses them.
+
+Changes written to the mouse's onboard profiles (DPI, buttons, report
+rate, names) stay on the mouse. Change them back from the popup before
+removing the plugin, or reset them with another tool.
+
+## Screenshots
+
+| | |
+|---|---|
+| ![DPI tab](docs/screenshots/dpi.png) | ![Buttons tab](docs/screenshots/buttons.png) |
+| ![G-Shift tab](docs/screenshots/gshift.png) | ![Profiles tab](docs/screenshots/profiles.png) |
 
 ## gctl
 
