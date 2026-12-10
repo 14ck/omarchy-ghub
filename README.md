@@ -1,4 +1,4 @@
-# G502 X for Omarchy
+# GHub for Omarchy
 
 An Omarchy bar widget for the Logitech G502 X Lightspeed (`046d:409f`, through
 the `046d:c547` receiver). It puts the mouse battery in the bar, and its popup
