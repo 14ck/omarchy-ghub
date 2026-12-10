@@ -5,3 +5,4 @@
 set -euo pipefail
 rm -rf "$HOME/.cache/quickshell/qmlcache" "$HOME/.cache/quickshell"/qtpipelinecache-*
 omarchy-restart-shell
+echo "Development environment reloaded."
