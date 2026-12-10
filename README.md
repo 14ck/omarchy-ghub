@@ -61,7 +61,8 @@ file without a `.pacnew`, so check `bin/gctl status` after upgrades.
 After a cold boot the mouse can wake up on a different onboard profile
 than the one ratbagd reports, which leaves every button on the wrong
 mapping. `hypr/ghub.lua` runs `gctl profile resync` when Hyprland starts
-to put it back. If ratbagd started before the mouse was awake and
+to put it back, onto the [default profile](#default-profile) if you
+set one. If ratbagd started before the mouse was awake and
 `bin/gctl status` says there's no device, restart ratbagd.
 
 ## gctl
@@ -112,6 +113,53 @@ for example from a keybind, run
 The names come from the factory layout an unused profile still holds.
 Left click can't be changed from the panel, and `gctl` needs `--force`
 for it.
+
+## Writing keys and combos
+
+Pick **Other key or combo…** in a button's dropdown to type one yourself.
+The same spelling works on the G-Shift and Macros tabs, and in `gctl`.
+
+- Join keys with `+` and no spaces: `ctrl+c`, `ctrl+shift+t`, `super+left`.
+  Case doesn't matter, so `Ctrl+C` works too.
+- Modifiers are spelled `ctrl` (or `control`), `shift`, `alt`, and
+  `super` (or `meta`, `win`). The G-Shift and Macros tabs also take
+  `altgr`.
+- A single key is just its name: `c`, `f5`, `return`, `volumeup`.
+
+These don't work:
+
+| Typed | Why | Write instead |
+|---|---|---|
+| `ctl+c` | `ctl` isn't a modifier name | `ctrl+c` |
+| `ctrl + c` | spaces split it into separate keys | `ctrl+c` |
+| `ctrl-c` | only `+` joins keys | `ctrl+c` |
+
+When the text can't be read, nothing is saved, and the error shows at
+the top of the popup, not next to the field, so check there if a
+shortcut seems to do nothing.
+
+On the Buttons tab a combo is saved to the mouse as an onboard macro
+(`combo:ctrl+c`). For several keys in a row, text, waits or commands,
+put the button on a software key and write a macro for it (see
+[Software layer](#software-layer)).
+
+## Default profile
+
+The mouse can come back from being off on a different onboard profile
+than the one you were using. Pick one under **Default profile** on the
+Profiles tab, and the plugin switches the mouse to it at login and each
+time the mouse connects. **Last used** turns this off. Then it
+re-applies whichever profile ratbagd last had active, which still fixes
+a mouse that woke up on the wrong profile.
+
+The mouse has no setting of its own for this that libratbag can change,
+so it's done on the computer. It's stored as `default_profile` in
+`~/.config/omarchy/ghub/config.json` (0-based, like `gctl`), and set with
+`gctl profile default <n|none>`. A connect is spotted through the hidpp
+battery's udev events (`udevadm monitor`, run by the bar), and the switch
+happens 3 seconds later so the mouse has settled. Per-app profiles take
+over again at the next focus change. A default profile that's disabled
+on the mouse is refused rather than switched to.
 
 ## Software layer
 
@@ -207,6 +255,7 @@ hardware is needed. If `build_status` changes, regenerate `status.json` from
 | DPI stages, active and default stage | done |
 | Report rate | done |
 | Switch, enable and rename onboard profiles | done |
+| Default profile at login and on connect | done |
 | Button remapping: mouse buttons, specials, keys, combos | done |
 | Software macros (keys, text, waits, commands) | done |
 | Software G-Shift layer | done |

@@ -130,6 +130,9 @@ class Battery(unittest.TestCase):
                 (d / "capacity").write_text(cap + "\n")
                 (d / "status").write_text("Discharging\n")
             self.assertEqual(gctl.read_battery(root), {"percent": 43, "status": "Discharging"})
+            # Off but still registered through the receiver.
+            pathlib.Path(root, "hidpp_battery_1", "online").write_text("0\n")
+            self.assertEqual(gctl.read_battery(root)["percent"], 90)
 
     def test_battery_command_skips_ratbagd(self):
         def no_ratbagd():
@@ -465,6 +468,23 @@ class Layer(unittest.TestCase):
         self.assertEqual(len(self.pushed), 1)
         with self.assertRaisesRegex(gctl.GctlError, "needs a profile number"):
             self.gctl("profile", "use")
+
+    def test_profile_resync_uses_the_default_profile(self):
+        self.assertIsNone(self.gctl("layer")["layer"]["default_profile"])
+        self.assertEqual(self.gctl("profile", "default", "0")["layer"]["default_profile"], 0)
+        self.assertEqual(self.gctl("profile", "resync")["active_profile"], 0)
+        self.assertEqual(self.rb.writes[-2][1:], (self.rb.snap["profiles"][0]["_path"], "SetActive"))
+        self.assertIsNone(self.gctl("profile", "default", "none")["layer"]["default_profile"])
+        self.gctl("profile", "use", "1")
+        self.assertEqual(self.gctl("profile", "resync")["active_profile"], 1)
+        with self.assertRaisesRegex(gctl.GctlError, "bad profile"):
+            self.gctl("profile", "default", "one")
+
+    def test_profile_resync_refuses_a_disabled_default(self):
+        self.gctl("profile", "default", "2")
+        self.gctl("profile", "disable", "2")
+        with self.assertRaisesRegex(gctl.GctlError, "is disabled"):
+            self.gctl("profile", "resync")
 
     def test_status_includes_layer(self):
         self.gctl("macro", "set", "f13", "ctrl+c")

@@ -10,7 +10,9 @@ fresh status, so the UI can refresh from a single call.
   gctl battery                   sysfs only, no ratbagd; cheap enough to poll
   gctl profile use|enable|disable <n>
   gctl profile rename <n> <name>
-  gctl profile resync            re-apply the active profile (run at login)
+  gctl profile resync            re-apply the default profile, else the active one
+                                 (run at login and when the mouse connects)
+  gctl profile default <n|none>  the profile resync puts the mouse on
   gctl dpi set <stage> <dpi> [--profile N]
   gctl dpi use|default <stage> [--profile N]
   gctl rate set <hz> [--profile N]
@@ -254,6 +256,9 @@ def read_battery(root=POWER_SUPPLY):
             return None
 
     for path in sorted(paths, key=lambda p: "G502" not in (read(p, "model_name") or "")):
+        # Through the receiver the battery can outlive the mouse being off.
+        if read(path, "online") == "0":
+            continue
         capacity = read(path, "capacity")
         if capacity is not None:
             return {"percent": int(capacity), "status": read(path, "status")}
@@ -404,6 +409,9 @@ def cmd_profile(rb, snap, args):
     if args.op == "resync":
         # The mouse can wake up on another onboard profile than the one
         # ratbagd reports, which leaves every button on the wrong mapping.
+        # SetActive writes even when ratbagd already thinks it's active.
+        if p["Disabled"]:
+            raise GctlError(f"default profile {p['Index'] + 1} is disabled; enable it or pick another")
         check(rb.method(p["_path"], "Profile", "SetActive"), "profile resync")
     elif args.op == "use":
         if p["Disabled"]:
@@ -608,7 +616,8 @@ def send_pointer(frames):
 
 
 def default_layer():
-    return {"gshift": None, "keys": {}, "shift_buttons": {}, "apps": {}, "fallback_profile": None}
+    return {"gshift": None, "keys": {}, "shift_buttons": {}, "apps": {}, "fallback_profile": None,
+            "default_profile": None}
 
 
 def load_layer(path):
@@ -902,8 +911,8 @@ def build_parser():
     sub.add_parser("debug-snapshot")
 
     pr = sub.add_parser("profile")
-    pr.add_argument("op", choices=["use", "enable", "disable", "rename", "resync"])
-    pr.add_argument("index", type=int, nargs="?")
+    pr.add_argument("op", choices=["use", "enable", "disable", "rename", "resync", "default"])
+    pr.add_argument("index", nargs="?")
     pr.add_argument("name", nargs="?")
 
     dp = sub.add_parser("dpi")
@@ -957,6 +966,22 @@ def run(argv, rb_factory, battery_root=POWER_SUPPLY, config_path=CONFIG_PATH, ru
         return {"ok": True, "battery": read_battery(battery_root)}
     if args.cmd == "layer":
         return layer_result(load_layer(config_path))
+    if args.cmd == "profile":
+        if args.op == "default":
+            # A software setting: libratbag has no way to set the profile the
+            # mouse powers on with, so resync applies it instead.
+            if args.index is None:
+                raise GctlError("profile default needs a profile number or none")
+            layer = load_layer(config_path)
+            layer["default_profile"] = profile_arg(args.index)
+            save_layer(config_path, layer)
+            return layer_result(layer)
+        if args.index is not None:
+            if not args.index.lstrip("-").isdigit():
+                raise GctlError(f"bad profile '{args.index}'")
+            args.index = int(args.index)
+        elif args.op == "resync":
+            args.index = load_layer(config_path)["default_profile"]
     if args.cmd in LAYER_COMMANDS:
         hyprland_called = args.op in ("run", "focus")
         layer = load_layer(config_path)

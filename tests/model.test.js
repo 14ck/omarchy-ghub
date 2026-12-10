@@ -5,7 +5,7 @@
 
 const source = Deno.readTextFileSync(new URL("../Model.js", import.meta.url))
 const Model = new Function(
-  source + "; return { parseResult, batteryLabel, barText, tooltip, activeProfile, profileByIndex, profileLabel, profileOptions, useProfileCommands, rateOptions, dpiOptions, stageRows, summary, MOUSE_ICON, buttonName, keyLabel, macroCombo, actionLabel, actionSpec, actionOptions, customSpec, buttonRows, CURRENT, CUSTOM, SOFT_KEYS, buttonsOnKey, keyCaption, softKeyRows, gshiftOptions, SAME, catchable, shiftOptions, shiftRows, shiftCommands, enabledProfileOptions, fallbackOptions, appRows, clientOptions, ADD_APP, isLow, lowBatteryCheck, lowBatteryMessage }"
+  source + "; return { parseResult, batteryLabel, barLabel, tooltip, activeProfile, profileByIndex, profileLabel, profileOptions, useProfileCommands, rateOptions, dpiOptions, stageRows, summary, MOUSE_ICON, buttonName, keyLabel, macroCombo, actionLabel, actionSpec, actionOptions, customSpec, buttonRows, CURRENT, CUSTOM, SOFT_KEYS, buttonsOnKey, keyCaption, softKeyRows, gshiftOptions, SAME, catchable, shiftOptions, shiftRows, shiftCommands, enabledProfileOptions, fallbackOptions, defaultProfileOptions, defaultProfileValue, appRows, clientOptions, ADD_APP, isLow, lowBatteryCheck, lowBatteryMessage }"
 )()
 const status = JSON.parse(Deno.readTextFileSync(new URL("./fixtures/status.json", import.meta.url)))
 
@@ -23,9 +23,9 @@ check("empty output", Model.parseResult("").ok, false)
 check("garbage output", Model.parseResult("Traceback (most recent call last):").ok, false)
 
 const battery = { percent: 43, status: "Discharging" }
-check("bar with percent", Model.barText(battery, true), Model.MOUSE_ICON + " 43%")
-check("bar without percent", Model.barText(battery, false), Model.MOUSE_ICON)
-check("bar while disconnected", Model.barText(null, true), Model.MOUSE_ICON)
+check("bar with percent", Model.barLabel(battery, true), "43%")
+check("bar without percent", Model.barLabel(battery, false), "")
+check("bar while disconnected", Model.barLabel(null, true), "")
 check("tooltip", Model.tooltip(battery), "G502 X: 43% (discharging)")
 check("tooltip disconnected", Model.tooltip(null), "G502 X: not connected")
 
@@ -139,6 +139,9 @@ check("shift commands move a disabled button first", Model.shiftCommands(soft, s
 check("shift commands clear", Model.shiftCommands(soft, shiftRows[1], Model.SAME), [["shift", "clear", "1", "--profile", "1"]])
 
 check("fallback options", Model.fallbackOptions(status).map(o => o.label), ["Off", "1", "2"])
+check("default profile options", Model.defaultProfileOptions(status).map(o => o.value), ["none", "0", "1"])
+check("default profile unset", Model.defaultProfileValue({ default_profile: null }), "none")
+check("default profile set", Model.defaultProfileValue({ default_profile: 0 }), "0")
 check("app rows sorted", Model.appRows(layer), [{ cls: "code", profile: "1" }, { cls: "steam", profile: "0" }])
 
 const clients = JSON.stringify([{ class: "Steam" }, { class: "kitty" }, { class: "kitty" }, { class: "Discord" }, { class: "" }])

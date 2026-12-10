@@ -25,6 +25,8 @@ Panel {
   property bool notifiedLowBattery: false
 
   property var battery: null
+  // Whether the first battery read is in, so the login read doesn't count as connecting.
+  property bool batteryRead: false
   property var status: null
   // Software layer (macros, G-Shift, app rules) from ~/.config/omarchy/ghub.
   property var softLayer: null
@@ -138,7 +140,12 @@ Panel {
       waitForEnd: true
       onStreamFinished: {
         var result = Model.parseResult(text)
-        if (result.ok) root.battery = result.data.battery
+        if (!result.ok) return
+        var connected = result.data.battery !== null && root.batteryRead && root.battery === null
+        root.battery = result.data.battery
+        root.batteryRead = true
+        // The mouse came online: put it on the default profile once it's settled.
+        if (connected && root.ownsNotifications()) resyncTimer.restart()
       }
     }
   }
@@ -151,6 +158,37 @@ Panel {
 
   Process {
     id: warningProc
+  }
+
+  // The hidpp battery sends a uevent when the mouse connects or drops, so
+  // the bar doesn't wait for the minute poll to notice.
+  Process {
+    id: udevProc
+    running: true
+    command: ["udevadm", "monitor", "--udev", "--subsystem-match=power_supply"]
+    stdout: SplitParser {
+      onRead: function(line) { if (line.indexOf("hidpp_battery") !== -1) batteryDebounce.restart() }
+    }
+    onExited: udevRestart.restart()
+  }
+
+  Timer {
+    id: udevRestart
+    interval: 5000
+    onTriggered: udevProc.running = true
+  }
+
+  Timer {
+    id: batteryDebounce
+    interval: 500
+    onTriggered: if (!batteryProc.running) batteryProc.running = true
+  }
+
+  // ratbagd and the mouse need a moment after connecting before writes stick.
+  Timer {
+    id: resyncTimer
+    interval: 3000
+    onTriggered: root.run(["profile", "resync"])
   }
 
   Process {
@@ -179,8 +217,8 @@ Panel {
     id: button
     anchors.fill: parent
     bar: root.bar
-    text: Model.barText(root.battery, root.showBattery && !vertical)
-    slotSize: Style.bar.iconSlot * (root.showBattery && root.present && !vertical ? 2.2 : 1)
+    text: Model.MOUSE_ICON
+    labelText: Model.barLabel(root.battery, root.showBattery && !vertical)
     opacity: root.present ? 1 : 0.45
     active: root.batteryLow
     tooltipText: Model.tooltip(root.battery)
@@ -240,7 +278,7 @@ Panel {
 
             Text {
               textFormat: Text.PlainText
-              text: root.status ? root.status.device.name : "G502 X"
+              text: root.status ? root.status.device.name : "Logitech Mouse"
               color: root.bar.foreground
               font.family: root.bar.fontFamily
               font.pixelSize: Style.font.title
@@ -793,6 +831,34 @@ Panel {
             fontFamily: root.bar.fontFamily
             fontSize: Style.font.bodySmall
             onChanged: function(v) { root.runAll(Model.useProfileCommands(root.status, Number(v))) }
+          }
+
+          PanelSectionHeader {
+            text: "DEFAULT PROFILE"
+            foreground: root.bar.foreground
+            fontFamily: root.bar.fontFamily
+          }
+
+          Dropdown {
+            width: parent.width
+            showLabel: false
+            value: Model.defaultProfileValue(root.softLayer)
+            options: Model.defaultProfileOptions(root.status)
+            fontFamily: root.bar.fontFamily
+            onChanged: function(v) {
+              if (v !== Model.defaultProfileValue(root.softLayer)) root.run(["profile", "default", v])
+            }
+          }
+
+          Text {
+            width: parent.width
+            wrapMode: Text.Wrap
+            textFormat: Text.PlainText
+            text: "Applied at login and whenever the mouse connects."
+            color: root.bar.foreground
+            opacity: 0.6
+            font.family: root.bar.fontFamily
+            font.pixelSize: Style.font.bodySmall
           }
 
           PanelSectionHeader {

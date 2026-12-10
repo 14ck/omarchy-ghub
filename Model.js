@@ -23,9 +23,10 @@ function batteryLabel(battery) {
   return battery.percent + "%"
 }
 
-function barText(battery, showPercent) {
-  var label = showPercent ? batteryLabel(battery) : ""
-  return label ? MOUSE_ICON + " " + label : MOUSE_ICON
+// The bar draws the icon and this label separately (BarIconButton's text
+// and labelText), so this is only the percentage.
+function barLabel(battery, showPercent) {
+  return showPercent ? batteryLabel(battery) : ""
 }
 
 function tooltip(battery) {
@@ -411,6 +412,19 @@ function shiftCommands(profile, row, value) {
   if (row.setup) cmds.push(["button", "set", String(row.index), row.setup].concat(p))
   cmds.push(["shift", "set", String(row.index), value].concat(p))
   return cmds
+}
+
+// The Profiles tab's default-profile dropdown. "none" keeps whatever
+// ratbagd last had active.
+function defaultProfileValue(layer) {
+  return layer && layer.default_profile !== null && layer.default_profile !== undefined
+    ? String(layer.default_profile) : "none"
+}
+
+function defaultProfileOptions(status) {
+  return [{ value: "none", label: "Last used" }].concat(enabledProfileOptions(status).map(function(o) {
+    return { value: o.value, label: "Profile " + o.label + (o.tooltip !== "Profile " + o.label ? " · " + o.tooltip : "") }
+  }))
 }
 
 function enabledProfileOptions(status) {
