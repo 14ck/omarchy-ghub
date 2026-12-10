@@ -10,16 +10,15 @@ On top of that there is a software layer for things the mouse can't store:
 macros that type text or run commands, a held G-Shift layer, and switching
 the onboard profile per app.
 
-The plan this follows lives in the dotfiles repo
-(`omarchy-simplj/plans/ghub-plugin.md`).
-
 ## Install
 
 ```
 sudo pacman -S libratbag
 sudo systemctl enable --now ratbagd
-ln -s ~/Projects/omarchy-ghub ~/.config/omarchy/plugins/io.github.simplj.ghub
+git clone https://github.com/14ck/omarchy-ghub ~/.config/omarchy/plugins/io.github.simplj.ghub
 ```
+
+The folder has to be named after the plugin id, `io.github.simplj.ghub`.
 
 Then add `{ "id": "io.github.simplj.ghub" }` to a section of `bar.layout`
 in `~/.config/omarchy/shell.json`. The shell picks it up without a restart.
@@ -230,9 +229,16 @@ their output.
 
 ## Developing
 
+To work on the plugin from a checkout somewhere else, symlink it into
+place instead of cloning it there:
+
+```
+ln -s /path/to/omarchy-ghub ~/.config/omarchy/plugins/io.github.simplj.ghub
+```
+
 The shell watches `~/.config/omarchy/plugins` with `inotifywait -r`,
-which doesn't follow the symlink into this repo. Even a forced reload
-keeps the old compiled QML. After editing QML or JS, run
+which doesn't follow a symlink, so it won't see your edits. Even a
+forced reload keeps the old compiled QML. After editing QML or JS, run
 `bin/dev-reload`. It clears Quickshell's QML cache and restarts the
 shell, so the bar blinks once.
 
