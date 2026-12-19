@@ -8,6 +8,7 @@ import importlib.machinery
 import importlib.util
 import json
 import pathlib
+import io
 import tempfile
 import sys
 import unittest
@@ -297,9 +298,10 @@ class Layer(unittest.TestCase):
         self.ratbagd_used = True
         return self.rb
 
-    def gctl(self, *argv):
+    def gctl(self, *argv, stdin=None):
         return gctl.run(list(argv), self.factory, battery_root=self.dir.name,
-                        config_path=self.config, runner=self.ran.append, hypr=self.pushed.append)
+                        config_path=self.config, runner=self.ran.append, hypr=self.pushed.append,
+                        stdin=io.StringIO(stdin) if stdin is not None else None)
 
     def test_empty_layer(self):
         layer = self.gctl("layer")["layer"]
@@ -314,6 +316,17 @@ class Layer(unittest.TestCase):
         self.assertEqual(saved["keys"], {"f13": "ctrl+c", "f14": "ctrl+v"})
         layer = self.gctl("macro", "clear", "f13")["layer"]
         self.assertEqual(layer["keys"], {"f14": "ctrl+v"})
+
+    def test_macro_steps_from_stdin(self):
+        # The panel pipes steps in, so private text stays out of argv.
+        layer = self.gctl("macro", "set", "f13", "-", stdin='text:"hunter 2" return\n')["layer"]
+        self.assertEqual(layer["keys"], {"f13": 'text:"hunter 2" return'})
+        with self.assertRaisesRegex(gctl.GctlError, "needs steps"):
+            self.gctl("macro", "set", "f14", "-", stdin="  \n")
+
+    def test_shift_action_from_stdin(self):
+        layer = self.gctl("shift", "set", "3", "-", "--profile", "0", stdin='text:"secret"')["layer"]
+        self.assertEqual(layer["shift_buttons"]["0"]["3"], 'text:"secret"')
 
     def test_bad_macro_isnt_saved(self):
         for argv in (["macro", "set", "f13", "hyper+x"], ["macro", "set", "f20", "ctrl+c"], ["macro", "set", "f13"]):

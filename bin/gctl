@@ -22,13 +22,14 @@ fresh status, so the UI can refresh from a single call.
 Software layer (no ratbagd needed except for app switching), stored in
 ~/.config/omarchy/ghub/config.json and driven by hypr/ghub.lua:
   gctl layer                     show the config
-  gctl macro set <key> <steps>
+  gctl macro set <key> <steps>   <steps> as - reads them from stdin
   gctl macro clear <key>
   gctl macro run <key>           called by Hyprland on a button press
   gctl gshift set <key|none>     the key that holds G-Shift while down
   gctl gshift sync               push the active profile's G-Shift binds to Hyprland
   gctl shift set <n> <action> [--profile N]   what button n does with G-Shift held;
-                                 n can also be wheel-up or wheel-down
+                                 n can also be wheel-up or wheel-down; <action>
+                                 as - reads it from stdin
   gctl shift clear <n> [--profile N]
   gctl shift run <n> --profile N               called by Hyprland
   gctl app set <class> <profile> / app clear <class>
@@ -960,8 +961,18 @@ def build_parser():
 COMMANDS = {"profile": cmd_profile, "dpi": cmd_dpi, "rate": cmd_rate, "button": cmd_button}
 
 
-def run(argv, rb_factory, battery_root=POWER_SUPPLY, config_path=CONFIG_PATH, runner=run_plan, hypr=hypr_eval):
+def read_stdin_arg(args, stdin):
+    """Steps given as - come from stdin. Macros can hold private text, and
+    argv is visible to every local process (ps, /proc/<pid>/cmdline)."""
+    name = {"macro": "steps", "shift": "action"}.get(args.cmd)
+    if name and args.op == "set" and getattr(args, name) == "-":
+        setattr(args, name, (stdin or sys.stdin).read().strip())
+
+
+def run(argv, rb_factory, battery_root=POWER_SUPPLY, config_path=CONFIG_PATH, runner=run_plan, hypr=hypr_eval,
+        stdin=None):
     args = build_parser().parse_args(argv)
+    read_stdin_arg(args, stdin)
     if args.cmd == "battery":
         return {"ok": True, "battery": read_battery(battery_root)}
     if args.cmd == "layer":

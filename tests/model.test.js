@@ -5,7 +5,7 @@
 
 const source = Deno.readTextFileSync(new URL("../Model.js", import.meta.url))
 const Model = new Function(
-  source + "; return { parseResult, batteryLabel, barLabel, tooltip, activeProfile, profileByIndex, profileLabel, profileOptions, useProfileCommands, rateOptions, dpiOptions, stageRows, summary, MOUSE_ICON, buttonName, keyLabel, macroCombo, actionLabel, actionSpec, actionOptions, customSpec, buttonRows, CURRENT, CUSTOM, SOFT_KEYS, buttonsOnKey, keyCaption, softKeyRows, gshiftOptions, SAME, catchable, shiftOptions, shiftRows, shiftCommands, enabledProfileOptions, fallbackOptions, defaultProfileOptions, defaultProfileValue, appRows, clientOptions, ADD_APP, isLow, lowBatteryCheck, lowBatteryMessage }"
+  source + "; return { parseResult, batteryLabel, barLabel, tooltip, activeProfile, profileByIndex, profileLabel, profileOptions, useProfileCommands, rateOptions, dpiOptions, stageRows, summary, MOUSE_ICON, buttonName, keyLabel, macroCombo, actionLabel, actionSpec, actionOptions, customSpec, buttonRows, CURRENT, CUSTOM, SOFT_KEYS, buttonsOnKey, keyCaption, softKeyRows, gshiftOptions, SAME, catchable, shiftOptions, shiftRows, shiftCommands, withStdin, enabledProfileOptions, fallbackOptions, defaultProfileOptions, defaultProfileValue, appRows, clientOptions, ADD_APP, isLow, lowBatteryCheck, lowBatteryMessage }"
 )()
 const status = JSON.parse(Deno.readTextFileSync(new URL("./fixtures/status.json", import.meta.url)))
 
@@ -123,7 +123,7 @@ const shiftRows = Model.shiftRows(soft, layer)
 check("shift rows include left click and the wheel", shiftRows.map(r => r.index), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, "wheel-up", "wheel-down"])
 check("shift specs", shiftRows.map(r => r.spec), ["same", "button:3", "same", "ctrl+v", "same", "same", "same", "same", "same", "same", "same", "volumeup", "same"])
 check("wheel rows", shiftRows.slice(-2).map(r => [r.name, r.note, r.setup]), [["Scroll up", "", ""], ["Scroll down", "", ""]])
-check("wheel commands", Model.shiftCommands(soft, shiftRows[12], "volumedown"), [["shift", "set", "wheel-down", "volumedown", "--profile", "1"]])
+check("wheel commands", Model.shiftCommands(soft, shiftRows[12], "volumedown"), [{ args: ["shift", "set", "wheel-down", "-", "--profile", "1"], input: "volumedown" }])
 check("shift notes", shiftRows.filter(r => r.note).map(r => [r.index, r.note]),
   [[4, "Holds G-Shift"], [8, "Profile cycle up · stays on the mouse"], [10, "G Hub macro (unreadable) · stays on the mouse"]])
 check("disabled button gets a spare key", shiftRows.filter(r => r.setup).map(r => [r.index, r.setup]), [[5, "key:f14"]])
@@ -133,9 +133,11 @@ check("preset not listed twice", shiftRows[1].options.filter(o => o.value === "b
 check("key presets aren't listed twice", Model.shiftOptions("left").filter(o => o.value === "left").map(o => o.label), ["Key: Left arrow"])
 check("options end with custom", Model.shiftOptions("same").slice(-2).map(o => o.value), ["none", Model.CUSTOM])
 check("shift commands set", Model.shiftCommands(soft, shiftRows[2], "special:wheel-up"),
-  [["shift", "set", "2", "special:wheel-up", "--profile", "1"]])
+  [{ args: ["shift", "set", "2", "-", "--profile", "1"], input: "special:wheel-up" }])
 check("shift commands move a disabled button first", Model.shiftCommands(soft, shiftRows[5], "ctrl+c"),
-  [["button", "set", "5", "key:f14", "--profile", "1"], ["shift", "set", "5", "ctrl+c", "--profile", "1"]])
+  [["button", "set", "5", "key:f14", "--profile", "1"], { args: ["shift", "set", "5", "-", "--profile", "1"], input: "ctrl+c" }])
+check("macro steps go over stdin", Model.withStdin(["macro", "set", "f13"], 'text:"secret"'),
+  { args: ["macro", "set", "f13", "-"], input: 'text:"secret"' })
 check("shift commands clear", Model.shiftCommands(soft, shiftRows[1], Model.SAME), [["shift", "clear", "1", "--profile", "1"]])
 
 check("fallback options", Model.fallbackOptions(status).map(o => o.label), ["Off", "1", "2"])

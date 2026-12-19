@@ -39,7 +39,8 @@ Panel {
   // The same for the G-Shift tab: a button index, "wheel-up"/"wheel-down", or null.
   property var customShift: null
   // gctl commands waiting their turn; each one commits to the mouse, so they
-  // run strictly one after another.
+  // run strictly one after another. An entry is an argv list, or
+  // { args, input } when part of it goes over stdin (see Model.withStdin).
   property var queue: []
 
   readonly property bool present: battery !== null
@@ -60,7 +61,11 @@ Panel {
 
   function pump() {
     if (actionProc.running || queue.length === 0) return
-    actionProc.command = [root.gctl].concat(queue[0])
+    var next = queue[0]
+    var piped = next.args !== undefined
+    actionProc.input = piped ? next.input : ""
+    actionProc.stdinEnabled = piped
+    actionProc.command = [root.gctl].concat(piped ? next.args : next)
     queue = queue.slice(1)
     actionProc.running = true
   }
@@ -199,6 +204,16 @@ Panel {
 
   Process {
     id: actionProc
+    // Macro steps can hold private text, so they go over stdin, not argv
+    // where any local process can read them. Closing stdin ends the input.
+    property string input: ""
+    onStarted: {
+      if (stdinEnabled) {
+        write(input)
+        input = ""
+        stdinEnabled = false
+      }
+    }
     stdout: StdioCollector { waitForEnd: true; onStreamFinished: root.applyStatus(text) }
     onExited: root.pump()
   }
@@ -691,7 +706,7 @@ Panel {
                 font.pixelSize: Style.font.bodySmall
                 onAccepted: {
                   if (text !== macroRow.modelData.normal)
-                    root.run(text.trim() ? ["macro", "set", macroRow.modelData.key, text.trim()]
+                    root.run(text.trim() ? Model.withStdin(["macro", "set", macroRow.modelData.key], text.trim())
                                          : ["macro", "clear", macroRow.modelData.key])
                   keyCatcher.forceActiveFocus()
                 }

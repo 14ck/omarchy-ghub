@@ -404,13 +404,20 @@ function shiftRows(profile, layer) {
   }))
 }
 
+// A queued gctl command whose last argument goes over stdin as "-".
+// Macro steps can hold private text, and argv is readable by any local
+// process (ps, /proc/<pid>/cmdline); stdin isn't.
+function withStdin(args, input, rest) {
+  return { args: args.concat(["-"], rest || []), input: input }
+}
+
 // gctl commands for picking `value` in a G-Shift row.
 function shiftCommands(profile, row, value) {
   var p = ["--profile", String(profile.index)]
   if (value === SAME) return [["shift", "clear", String(row.index)].concat(p)]
   var cmds = []
   if (row.setup) cmds.push(["button", "set", String(row.index), row.setup].concat(p))
-  cmds.push(["shift", "set", String(row.index), value].concat(p))
+  cmds.push(withStdin(["shift", "set", String(row.index)], value, p))
   return cmds
 }
 
