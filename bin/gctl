@@ -514,6 +514,29 @@ KEYSYMS = {
 
 MAX_WAIT_MS = 10000
 
+# Combos go out on a uinput keyboard instead of wtype. wtype's virtual
+# keyboard brings its own keymap, so its keycodes don't match Hyprland binds
+# written by keycode, which is how Omarchy binds SUPER+1..0 (code:10..19).
+# These are physical keys, so they follow the US layout, like those binds.
+UINPUT_MODS = {"ctrl": ecodes.KEY_LEFTCTRL, "shift": ecodes.KEY_LEFTSHIFT, "alt": ecodes.KEY_LEFTALT,
+               "altgr": ecodes.KEY_RIGHTALT, "logo": ecodes.KEY_LEFTMETA}
+UINPUT_KEYS = {
+    **{c: getattr(ecodes, f"KEY_{c.upper()}") for c in "abcdefghijklmnopqrstuvwxyz0123456789"},
+    "-": ecodes.KEY_MINUS, "=": ecodes.KEY_EQUAL, "[": ecodes.KEY_LEFTBRACE, "]": ecodes.KEY_RIGHTBRACE,
+    ";": ecodes.KEY_SEMICOLON, "'": ecodes.KEY_APOSTROPHE, "`": ecodes.KEY_GRAVE,
+    "\\": ecodes.KEY_BACKSLASH, ",": ecodes.KEY_COMMA, ".": ecodes.KEY_DOT, "/": ecodes.KEY_SLASH,
+    "return": ecodes.KEY_ENTER, "enter": ecodes.KEY_ENTER, "tab": ecodes.KEY_TAB, "esc": ecodes.KEY_ESC,
+    "escape": ecodes.KEY_ESC, "space": ecodes.KEY_SPACE, "backspace": ecodes.KEY_BACKSPACE,
+    "delete": ecodes.KEY_DELETE, "del": ecodes.KEY_DELETE, "insert": ecodes.KEY_INSERT,
+    "home": ecodes.KEY_HOME, "end": ecodes.KEY_END, "pageup": ecodes.KEY_PAGEUP,
+    "pagedown": ecodes.KEY_PAGEDOWN, "up": ecodes.KEY_UP, "down": ecodes.KEY_DOWN,
+    "left": ecodes.KEY_LEFT, "right": ecodes.KEY_RIGHT, "print": ecodes.KEY_SYSRQ,
+    "volumeup": ecodes.KEY_VOLUMEUP, "volumedown": ecodes.KEY_VOLUMEDOWN, "mute": ecodes.KEY_MUTE,
+    "play": ecodes.KEY_PLAYPAUSE, "playpause": ecodes.KEY_PLAYPAUSE, "next": ecodes.KEY_NEXTSONG,
+    "prev": ecodes.KEY_PREVIOUSSONG, "previous": ecodes.KEY_PREVIOUSSONG,
+    **{f"f{n}": getattr(ecodes, f"KEY_F{n}") for n in range(1, 25)},
+}
+
 
 def keysym_known(name):
     """Whether XKB has a keysym by this name, which wtype -k needs."""
@@ -564,20 +587,46 @@ def parse_steps(spec):
     return steps
 
 
-def wtype_plan(steps):
-    """Steps -> [("wtype", argv, stdin) | ("exec", cmd)]. Keys and waits share
-    one wtype call; text goes through stdin so a leading '-' can't read as a flag."""
-    plan, argv = [], []
+def combo_codes(step):
+    """A key step with modifiers -> its evdev codes (mods..., key), or None to
+    leave it to wtype. Plain keys stay on wtype, which types them by keysym."""
+    key = UINPUT_KEYS.get(step.get("key", "").lower())
+    if not step.get("mods") or key is None:
+        return None
+    return [UINPUT_MODS[m] for m in step["mods"]] + [key]
+
+
+def step_plan(steps):
+    """Steps -> [("wtype", argv, stdin) | ("keys", actions) | ("wait", ms) | ("exec", cmd)].
+    Neighbouring keys and waits share one wtype call or one uinput keyboard
+    ("keys": ("combo", codes) and ("wait", ms) in order); text goes through
+    stdin so a leading '-' can't read as a flag."""
+    plan, argv, keys = [], [], []
 
     def flush():
         if argv:
             plan.append(("wtype", ["wtype", *argv], None))
             argv.clear()
+        if keys:
+            plan.append(("keys", list(keys)))
+            keys.clear()
 
     for step in steps:
+        codes = combo_codes(step)
         if "wait" in step:
-            argv += ["-s", str(step["wait"])]
+            if keys:
+                keys.append(("wait", step["wait"]))
+            elif argv:
+                argv += ["-s", str(step["wait"])]
+            else:
+                plan.append(("wait", step["wait"]))
+        elif codes:
+            if argv:
+                flush()
+            keys.append(("combo", codes))
         elif "key" in step:
+            if keys:
+                flush()
             for m in step["mods"]:
                 argv += ["-M", m]
             key = step["key"]
@@ -602,6 +651,12 @@ def run_plan(plan):
         if kind == "pointer":
             send_pointer(rest[0])
             continue
+        if kind == "keys":
+            send_keys(rest[0])
+            continue
+        if kind == "wait":
+            time.sleep(rest[0] / 1000)
+            continue
         if kind == "exec":
             subprocess.Popen(["sh", "-c", rest[0]], start_new_session=True,
                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -616,6 +671,31 @@ def run_plan(plan):
             raise GctlError(f"wtype failed: {(e.stderr or '').strip() or e.returncode}")
         except subprocess.TimeoutExpired:
             raise GctlError("wtype timed out")
+
+
+def send_keys(actions):
+    """Taps each ("combo", codes) in order on a short-lived uinput keyboard:
+    modifiers down, key down, then back up in reverse."""
+    from evdev import UInput
+    from evdev.uinput import UInputError
+    try:
+        # The same name as the virtual mouse, so hypr/ghub.lua's G-Shift binds skip it too.
+        ui = UInput({ecodes.EV_KEY: sorted(set(UINPUT_MODS.values()) | set(UINPUT_KEYS.values()))},
+                    name=VIRTUAL_DEVICE)
+    except (OSError, UInputError) as e:
+        raise GctlError(f"can't create a virtual keyboard: {e}")
+    with ui:
+        time.sleep(0.05)  # As with the mouse: Hyprland needs a moment to add it.
+        for kind, arg in actions:
+            if kind == "wait":
+                time.sleep(arg / 1000)
+                continue
+            for value, codes in ((1, arg), (0, arg[::-1])):
+                for code in codes:
+                    ui.write(ecodes.EV_KEY, code, value)
+                    ui.syn()
+                time.sleep(0.01)
+        time.sleep(0.05)
 
 
 def send_pointer(frames):
@@ -706,7 +786,7 @@ def cmd_macro(args, layer, path, rb_factory, runner):
         # The G-Shift key only switches layers; hypr/ghub.lua handles that.
         spec = None if key == layer["gshift"] else layer["keys"].get(key)
         if spec:
-            runner(wtype_plan(parse_steps(spec)))
+            runner(step_plan(parse_steps(spec)))
         return {"ok": True, "ran": spec}
     save_layer(path, layer)
     return layer_result(layer)
@@ -856,7 +936,7 @@ def cmd_shift(args, layer, path, rb_factory, runner):
         if action[0] == "pointer":
             runner([action])
         elif action[0] == "steps":
-            runner(wtype_plan(action[1]))
+            runner(step_plan(action[1]))
         elif action[0] == "device":
             device_special(rb_factory(), action[1])
             # A new profile has its own buttons, so the binds need pushing again.

@@ -207,7 +207,11 @@ on the mouse is refused rather than switched to.
 
 **Macros.** Set a button to one of F13–F19, F23 or F24 on the Buttons
 tab, then give that key a macro on the Macros tab. Steps are written on
-one line and typed with `wtype`:
+one line. Text and single keys are typed with `wtype`. Combos with a
+modifier (`super+2`, `ctrl+shift+t`) are sent as real key presses from a
+short-lived virtual keyboard, so they also set off Hyprland binds written by
+keycode, the way Omarchy binds `SUPER+1`…`SUPER+0` to workspaces. Those
+presses are physical keys in the US layout, the same as Omarchy's binds.
 
 | Step | Example |
 |---|---|

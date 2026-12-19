@@ -270,12 +270,30 @@ class Steps(unittest.TestCase):
                 gctl.parse_steps(bad)
 
     def test_plan_groups_keys_and_waits(self):
-        plan = gctl.wtype_plan(gctl.parse_steps("ctrl+shift+t 50ms volumeup"))
-        self.assertEqual(plan, [("wtype", ["wtype", "-M", "ctrl", "-M", "shift", "t", "-m", "shift", "-m", "ctrl",
-                                           "-s", "50", "-k", "XF86AudioRaiseVolume"], None)])
+        e = gctl.ecodes
+        plan = gctl.step_plan(gctl.parse_steps("ctrl+shift+t 50ms super+Return volumeup 20ms a"))
+        self.assertEqual(plan, [
+            ("keys", [("combo", [e.KEY_LEFTCTRL, e.KEY_LEFTSHIFT, e.KEY_T]), ("wait", 50),
+                      ("combo", [e.KEY_LEFTMETA, e.KEY_ENTER])]),
+            ("wtype", ["wtype", "-k", "XF86AudioRaiseVolume", "-s", "20", "a"], None)])
+
+    def test_combos_use_real_keycodes(self):
+        # Omarchy binds SUPER+1..0 by keycode, which wtype's keymap doesn't match.
+        e = gctl.ecodes
+        self.assertEqual(gctl.step_plan(gctl.parse_steps("super+2")),
+                         [("keys", [("combo", [e.KEY_LEFTMETA, e.KEY_2])])])
+        self.assertEqual(gctl.step_plan(gctl.parse_steps("super+shift+S")),
+                         [("keys", [("combo", [e.KEY_LEFTMETA, e.KEY_LEFTSHIFT, e.KEY_S])])])
+        # No uinput key for a raw keysym, so it stays on wtype.
+        self.assertEqual(gctl.step_plan(gctl.parse_steps("ctrl+XF86AudioPlay")),
+                         [("wtype", ["wtype", "-M", "ctrl", "-k", "XF86AudioPlay", "-m", "ctrl"], None)])
+
+    def test_leading_wait_sleeps(self):
+        self.assertEqual(gctl.step_plan(gctl.parse_steps("100ms a")),
+                         [("wait", 100), ("wtype", ["wtype", "a"], None)])
 
     def test_plan_text_and_exec_break_the_group(self):
-        plan = gctl.wtype_plan(gctl.parse_steps('a text:"-x" exec:"true" KP_Enter'))
+        plan = gctl.step_plan(gctl.parse_steps('a text:"-x" exec:"true" KP_Enter'))
         self.assertEqual(plan, [
             ("wtype", ["wtype", "a"], None),
             ("wtype", ["wtype", "-"], "-x"),
@@ -341,7 +359,7 @@ class Layer(unittest.TestCase):
         self.gctl("gshift", "set", "f24")
         self.ratbagd_used = False
         self.assertEqual(self.gctl("macro", "run", "f13")["ran"], "ctrl+c")
-        self.assertEqual([plan[0][1][-3] for plan in self.ran], ["c"])
+        self.assertEqual(self.ran, [[("keys", [("combo", [gctl.ecodes.KEY_LEFTCTRL, gctl.ecodes.KEY_C])])]])
         # The shift key itself does nothing; an unbound key does nothing.
         self.assertIsNone(self.gctl("macro", "run", "f24")["ran"])
         self.assertIsNone(self.gctl("macro", "run", "f14")["ran"])
