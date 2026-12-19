@@ -97,15 +97,18 @@ for name, code in pairs(keys) do
     end
     run("macro run " .. name)
   end)
-  -- Leaving G-Shift. Hyprland only fires a release bind in the submap the
-  -- press was handled in (here, the default one), so this lives outside the
-  -- G-Shift submaps and is universal to catch the release from inside them.
-  hl.bind("code:" .. code, function()
-    if shift.gshift == "code:" .. code and hl.get_current_submap():sub(1, #SUBMAP) == SUBMAP then
-      leave_shift()
-    end
-  end, { release = true, submap_universal = true })
 end
+
+-- Leaving G-Shift. Not a release bind: Hyprland forgets a held key when any
+-- input device goes away, and every shifted action removes one (wtype's
+-- virtual keyboard, gctl's uinput mouse), so the release bind never fired
+-- and G-Shift stuck on until the next tap. The raw key event still arrives.
+hl.on("input.keyboard.key", function(keycode, _, state)
+  if state == 0 and shift.gshift == "code:" .. keycode
+      and hl.get_current_submap():sub(1, #SUBMAP) == SUBMAP then
+    leave_shift()
+  end
+end)
 
 -- At login, put the mouse back on the profile ratbagd reports: after a cold
 -- boot it can wake up on another one. That also pushes the G-Shift binds. A
