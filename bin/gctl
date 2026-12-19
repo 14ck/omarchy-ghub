@@ -77,6 +77,7 @@ ROOT = "/org/freedesktop/ratbag1"
 # The wireless id; the random ratbagctl name and the hidraw node both change.
 MODEL_PREFIX = os.environ.get("GCTL_MODEL", "usb:046d:409f")
 POWER_SUPPLY = "/sys/class/power_supply"
+HIDRAW = "/sys/class/hidraw"
 CONFIG_PATH = os.environ.get("GCTL_CONFIG") or os.path.join(
     os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "omarchy", "ghub", "config.json")
 
@@ -371,11 +372,33 @@ class Ratbagd:
         return out[0] if out else 0
 
 
+def kernel_has_mouse(root=None):
+    """Whether a hidraw node for MODEL_PREFIX exists, i.e. the receiver sees the mouse."""
+    parts = MODEL_PREFIX.split(":")
+    if len(parts) < 3:
+        return False
+    want = f"0003:{int(parts[1], 16):08X}:{int(parts[2], 16):08X}"
+    for uevent in glob.glob(os.path.join(root or HIDRAW, "*", "device", "uevent")):
+        try:
+            with open(uevent) as f:
+                if f"HID_ID={want}\n" in f.read().upper() + "\n":
+                    return True
+        except OSError:
+            pass
+    return False
+
+
 def find_device(rb):
     for dev_path in rb.props(ROOT, "Manager")["Devices"]:
         dev = rb.props(dev_path, "Device")
         if dev["Model"].startswith(MODEL_PREFIX):
             return dev_path, dev
+    if kernel_has_mouse():
+        # ratbagd probes once, when the hidraw node appears. A mouse that was
+        # asleep then (say at boot) is dropped and never retried.
+        raise GctlError(
+            "ratbagd missed the mouse (it was probably asleep when ratbagd started). "
+            "Run: sudo systemctl restart ratbagd")
     raise GctlError(
         f"no {MODEL_PREFIX} device in ratbagd. If the mouse is on, the libratbag "
         ".device patch is probably missing (rerun setup)")

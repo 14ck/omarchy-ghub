@@ -12,6 +12,7 @@ import io
 import tempfile
 import sys
 import unittest
+import unittest.mock
 
 sys.dont_write_bytecode = True
 
@@ -507,11 +508,33 @@ class Layer(unittest.TestCase):
 
 
 class Device(unittest.TestCase):
-    def test_missing_device_explains_patch(self):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        patcher = unittest.mock.patch.object(gctl, "HIDRAW", self.dir.name)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def add_hidraw(self, hid_id):
+        dev = pathlib.Path(self.dir.name, f"hidraw{len(list(pathlib.Path(self.dir.name).iterdir()))}", "device")
+        dev.mkdir(parents=True)
+        (dev / "uevent").write_text(f"DRIVER=logitech-hidpp-device\nHID_ID={hid_id}\nHID_NAME=x\n")
+
+    def missing(self):
         rb = FakeRatbagd()
         rb.snap["device"]["Model"] = "usb:046d:c098:0"
+        return rb
+
+    def test_missing_device_explains_patch(self):
+        self.add_hidraw("0003:0000046D:0000C547")
         with self.assertRaisesRegex(gctl.GctlError, ".device patch"):
-            run(["status"], rb)
+            run(["status"], self.missing())
+
+    def test_missed_mouse_says_restart_ratbagd(self):
+        self.add_hidraw("0003:0000046D:0000C547")
+        self.add_hidraw("0003:0000046D:0000409F")
+        with self.assertRaisesRegex(gctl.GctlError, "systemctl restart ratbagd"):
+            run(["status"], self.missing())
 
 
 if __name__ == "__main__":
